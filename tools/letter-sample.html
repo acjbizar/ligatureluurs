@@ -138,6 +138,21 @@
             font-display: swap;
         }
 
+        @font-face {
+            font-family: "Ligatureluurs Optical";
+            src: url("../dist/fonts/ligatureluurs-optical.woff2") format("woff2"),
+                 url("../dist/fonts/ligatureluurs-optical.woff") format("woff"),
+                 url("../dist/fonts/ligatureluurs-optical.ttf") format("truetype");
+            font-weight: 400;
+            font-style: normal;
+            font-display: block;
+        }
+
+        .comparison-label { margin: 0; padding: 8px 14px; font-size: 12px; color: var(--muted-strong); background: var(--panel-soft); }
+        .comparison-status { padding: 8px 14px; font-size: 12px; color: var(--muted); }
+        #opticalWrap .sample { font-family: "Ligatureluurs Optical", sans-serif; font-weight: 400; font-variation-settings: normal; font-synthesis: none; }
+        #opticalWrap[hidden], #opticalSample[hidden], #regularLabel[hidden], #opticalStatus[hidden] { display: none; }
+
         * { box-sizing: border-box; }
 
         html, body {
@@ -647,10 +662,12 @@
             <div class="hint">
                 Preview <span style="opacity:.45">•</span> edit the large sample directly <span style="opacity:.45">•</span> <code id="liveCss"></code>
             </div>
+            <label class="hint"><input id="compareOptical" type="checkbox"> Compare Optical (400)</label>
             <button id="copyCssBtn" type="button">Copy CSS</button>
         </div>
 
         <div class="preview">
+            <h2 id="regularLabel" class="comparison-label" hidden>Regular / manual kerning</h2>
             <div
                     id="sample"
                     class="sample guides"
@@ -660,6 +677,12 @@
                     aria-multiline="true"
                     aria-label="Editable letter sample"
             ></div>
+
+            <section id="opticalWrap" hidden aria-label="Optical kerning comparison">
+                <h2 class="comparison-label">Optical / experimental kerning — 400</h2>
+                <div id="opticalStatus" class="comparison-status" role="status">Loading local Optical font…</div>
+                <div id="opticalSample" class="sample" hidden></div>
+            </section>
 
             <div id="gridWrap" style="margin-top:16px">
                 <div id="glyphGridTitle" class="glyphGridTitle">Glyph quick look</div>
@@ -691,6 +714,11 @@
             xh: document.getElementById("xh"),
             text: document.getElementById("text"),
             sample: document.getElementById("sample"),
+            compareOptical: document.getElementById("compareOptical"),
+            regularLabel: document.getElementById("regularLabel"),
+            opticalWrap: document.getElementById("opticalWrap"),
+            opticalSample: document.getElementById("opticalSample"),
+            opticalStatus: document.getElementById("opticalStatus"),
             glyphGrid: document.getElementById("glyphGrid"),
             glyphGridTitle: document.getElementById("glyphGridTitle"),
             gridWrap: document.getElementById("gridWrap"),
@@ -737,6 +765,7 @@
             xh: 0.34,
             text: presets.hamburgefontsiv,
             theme: "device",
+            compareOptical: false,
         };
 
         const LS_KEY = "ligatureluurs.sample.settings.v5";
@@ -744,6 +773,9 @@
         let state = loadSettings();
         let fontStatusText = "Font loading…";
         let manifestStatusText = "Manifest loading…";
+        let opticalLoad = null;
+        let opticalReady = false;
+        let opticalError = false;
 
         function loadSettings() {
             try {
@@ -878,6 +910,13 @@
             el.kern.checked = !!state.kern;
             el.guides.checked = !!state.guides;
             el.grid.checked = !!state.grid;
+            el.compareOptical.checked = !!state.compareOptical;
+            // Optical is a static 400 build; use the same weight for both specimens.
+            if (state.compareOptical) {
+                setVar("--wght", "400");
+                el.wght.value = "400";
+            }
+            el.wght.disabled = !!state.compareOptical;
             el.baseline.value = String(state.baseline);
             el.cap.value = String(state.cap);
             el.xh.value = String(state.xh);
@@ -891,9 +930,14 @@
             }
 
             el.sample.classList.toggle("guides", !!state.guides);
+            el.opticalSample.classList.toggle("guides", !!state.guides);
+            el.opticalSample.textContent = state.text;
+            el.opticalWrap.hidden = !state.compareOptical;
+            el.regularLabel.hidden = !state.compareOptical;
+            if (state.compareOptical) ensureOptical();
             el.gridWrap.style.display = state.grid ? "" : "none";
 
-            updateLabels(state);
+            updateLabels(state.compareOptical ? {...state, wght:400} : state);
 
             if (options.save) {
                 saveSettings(state);
@@ -903,7 +947,8 @@
         function readControlsBase() {
             return {
                 size: clamp(parseInt(el.size.value, 10) || defaults.size, 1, 999),
-                wght: clamp(parseInt(el.wght.value, 10) || defaults.wght, 1, 1000),
+                wght: state.compareOptical ? state.wght : clamp(parseInt(el.wght.value, 10) || defaults.wght, 1, 1000),
+                compareOptical: el.compareOptical.checked,
                 line: clamp(parseFloat(el.line.value) || defaults.line, 0.5, 3.0),
                 track: clamp(parseFloat(el.track.value) || 0, -1, 2),
                 liga: el.liga.checked,
@@ -1153,6 +1198,11 @@
                 }));
             });
 
+            el.compareOptical.addEventListener("change", () => {
+                if (opticalError) { opticalLoad = null; opticalError = false; }
+                apply({compareOptical:el.compareOptical.checked});
+            });
+
             el.text.addEventListener("input", () => {
                 apply(nextStateFromControls({ text: normalizeText(el.text.value) }), { syncSample: true });
             });
@@ -1184,8 +1234,8 @@
                 const css = [
                     `font-family: "Ligatureluurs", sans-serif;`,
                     `font-size: ${state.size}px;`,
-                    `font-weight: ${state.wght};`,
-                    `font-variation-settings: "wght" ${state.wght};`,
+                    `font-weight: ${state.compareOptical ? 400 : state.wght};`,
+                    `font-variation-settings: "wght" ${state.compareOptical ? 400 : state.wght};`,
                     `line-height: ${state.line.toFixed(2)};`,
                     `letter-spacing: ${state.track.toFixed(3)}em;`,
                     `font-feature-settings: "liga" ${state.liga ? 1 : 0}, "kern" ${state.kern ? 1 : 0};`,
@@ -1212,6 +1262,25 @@
                     if (state.theme === "device") apply({ ...state });
                 });
             }
+        }
+
+        function ensureOptical() {
+            if (opticalReady || opticalLoad) return;
+            el.opticalSample.hidden = true;
+            el.opticalStatus.hidden = false;
+            el.opticalStatus.textContent = "Loading local Optical font…";
+            opticalLoad = document.fonts.load('400 16px "Ligatureluurs Optical"', "Hamburgefontsiv")
+                .then(faces => {
+                    if (!faces.length || !faces.some(face => face.status === "loaded")) throw new Error("Font unavailable");
+                    opticalReady = true;
+                    el.opticalSample.hidden = false;
+                    el.opticalStatus.hidden = true;
+                })
+                .catch(() => {
+                    opticalError = true;
+                    el.opticalSample.hidden = true;
+                    el.opticalStatus.textContent = "Optical build not found or blocked. Generate dist/fonts/ligatureluurs-optical.woff2 and use a local HTTP server. Toggle comparison off and on to retry.";
+                });
         }
 
         async function fontStatus() {
