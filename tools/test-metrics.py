@@ -62,8 +62,33 @@ class InkMetricsTest(unittest.TestCase):
             self.assertAlmostEqual(lower[ch][0].bounds[3], 970, delta=1, msg=ch)
         # Dotted i has exactly two separate components.
         self.assertEqual(len(lower["i"][0].geoms), 2)
-        # The g bowl remains open internally (one counter).
-        self.assertEqual(len(lower["g"][0].interiors), 1)
+        # Closed bowls must retain a counter; the g hook and the
+        # upper a hook must remain open (no accidental extra counters).
+        for ch in "abdegopq":
+            self.assertEqual(lower[ch][0].geom_type, "Polygon", ch)
+            self.assertEqual(len(lower[ch][0].interiors), 1, ch)
+
+        # Prove the intended exact construction relationships, allowing
+        # only floating-point roundoff from the geometry library.
+        from shapely import affinity
+        top = m.X_TOP + generator.X_TOP_INSET
+        mid = (top + m.BASE) / 2.0
+        for first, second in (("n", "u"), ("m", "w")):
+            g, width = lower[first]
+            rotated = affinity.rotate(g, 180.0, origin=(width / 2.0, mid))
+            self.assertLess(rotated.symmetric_difference(lower[second][0]).area, 0.001)
+        for first, second in (("b", "d"), ("p", "q")):
+            g, width = lower[first]
+            reflected = affinity.scale(g, xfact=-1, yfact=1, origin=(width / 2.0, mid))
+            self.assertLess(reflected.symmetric_difference(lower[second][0]).area, 0.001)
+
+        # A full straight horizontal beam survives in the square bay.
+        # Probe halfway between the first and second stems at its centerline.
+        from shapely.geometry import Point
+        left = m.LC_W / 2.0 - generator.T.BAY / 2.0
+        beam_mid = left + generator.T.BAY / 2.0
+        self.assertTrue(lower["m"][0].covers(Point(beam_mid, top)))
+        self.assertTrue(lower["w"][0].covers(Point(lower["w"][1] - beam_mid, m.BASE)))
 
     def test_period_baseline(self):
         for stroke in (70.0, 90.0, 120.0):

@@ -86,12 +86,14 @@ class Tune:
     SAFE_MARGIN: float = 20.0
 
     # Lowercase construction ratios (relative to body or stroke).
-    SHOULDER_RUN: float = 0.55
-    SHOULDER_DROP: float = 0.38
+    GRID: float = 25.0
+    BAY: float = 300.0
+    SHOULDER_RUN: float = 175.0
+    SHOULDER_DROP: float = 150.0
     ROUND_OVERSHOOT: float = 2.0
     DOT_DIAMETER: float = 1.10
     DOT_CLEARANCE: float = 0.75
-    CROSSBAR_DROP: float = 0.11
+    CROSSBAR_DROP: float = 50.0
 
 
 T = Tune()
@@ -253,17 +255,17 @@ S_CAP_SPEC = {
 }
 
 S_LC_SPEC = {
-    "start": (0.974, 0.121),
+    # Tangents agree at every join; the skeleton remains deliberately organic.
+    "start": (0.95, 0.12),
     "segments": [
-        ((0.860, 0.022), (0.682, 0.000), (0.503, 0.045)),
-        ((0.325, 0.093), (0.244, 0.247), (0.357, 0.360)),
-        ((0.471, 0.472), (0.714, 0.472), (0.860, 0.551)),
-        ((1.000, 0.624), (0.990, 0.778), (0.844, 0.876)),
-        ((0.698, 0.972), (0.477, 1.000), (0.279, 0.958)),
-        ((0.169, 0.935), (0.071, 0.888), (0.000, 0.826)),
+        ((0.80, 0.015), (0.57, -0.015), (0.39, 0.06)),
+        ((0.21, 0.135), (0.16, 0.285), (0.31, 0.38)),
+        ((0.46, 0.475), (0.68, 0.49), (0.80, 0.58)),
+        ((0.92, 0.67), (0.94, 0.80), (0.79, 0.89)),
+        ((0.64, 0.98), (0.40, 1.02), (0.22, 0.94)),
+        ((0.13, 0.90), (0.055, 0.85), (0.00, 0.79)),
     ],
 }
-
 
 def s_from_spec(
     spec: dict,
@@ -1016,350 +1018,162 @@ def build_digits(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 # ----------------------------
 
 def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
+    """Construct the alphabet from a shared bay, bowl and attachment grid.
+
+    Paths here are centerlines; buffer only after constructing the path.
+    Reflection and rotation of ink geometry preserve the circular pen.
+    """
     f = make_lc_frame(m)
-    W = f.W
-    xL, xR, cx = f.xL, f.xR, f.cx
-    yBase, yXTop, yMid, yAsc, yDesc = f.yBase, f.yXTop, f.yMid, f.yAsc, f.yDesc
+    W, cx = f.W, f.cx
     rx, ry, bcX, bcY = f.bowl_rx, f.bowl_ry, f.bowl_cx, f.bowl_cy
-
-    body_top = yXTop + X_TOP_INSET
-    body_h = yBase - body_top
-    desc_len = yDesc - yBase
-    cross_y = body_top + body_h * T.CROSSBAR_DROP
+    top = f.yXTop + X_TOP_INSET
+    base, asc, desc = f.yBase, f.yAsc, f.yDesc
+    mid = (top + base) / 2.0
+    body_h = base - top
+    grid, bay = T.GRID, T.BAY
+    left, right = cx - bay / 2.0, cx + bay / 2.0
+    cross_y = top + T.CROSSBAR_DROP
     dot_r = pen.r * T.DOT_DIAMETER
-    dot_y = body_top - pen.r - pen.stroke * T.DOT_CLEARANCE - dot_r
+    dot_y = top - pen.r - pen.stroke * T.DOT_CLEARANCE - dot_r
 
-    def shoulder_points(left: float, right: float, top: float) -> List[Tuple[float, float]]:
-        # Shared horizontal-to-vertical shoulder for h, n and the final
-        # bay of m. The rounded bottom of u is its 180-degree counterpart.
-        dx = (right - left) * T.SHOULDER_RUN
-        dy = body_h * T.SHOULDER_DROP
-        start = (right - dx, top)
-        return [(left, top), start] + corner_h_to_v(start, dx, dy)[1:] + [(right, yBase)]
+    def shoulder_points(x0: float, x1: float) -> List[Tuple[float, float]]:
+        # The same asymmetric quarter-turn closes every rounded bay.
+        dx = min(T.SHOULDER_RUN, x1 - x0)
+        dy = min(T.SHOULDER_DROP, body_h * 0.65)
+        start = (x1 - dx, top)
+        return [(x0, top), start] + corner_h_to_v(start, dx, dy)[1:] + [(x1, base)]
+
+    def square_bay(x0: float, x1: float) -> Geom:
+        # A horizontal beam and its two posts are deliberate, not a
+        # simplified arch. This is the signature first bay of m.
+        return pen.line([(x0, base), (x0, top), (x1, top), (x1, base)])
+
+    def rounded_bay(x0: float, x1: float) -> Geom:
+        return pen.line([(x0, base)] + shoulder_points(x0, x1))
 
     glyphs: Dict[str, Tuple[Geom, float]] = {}
 
-    glyphs["c"] = (pen.ellipse_arc(bcX, bcY, rx, ry, 45.0, 315.0, steps=240), W)
+    # Round family: the ellipse is a real shared primitive, not merely
+    # a collection of similar-looking separately drawn curves.
+    bowl = pen.ellipse_stroke(bcX, bcY, rx, ry)
+    glyphs["o"] = (bowl, W)
+    glyphs["c"] = (pen.ellipse_arc(bcX, bcY, rx, ry, 42.0, 318.0, steps=260), W)
 
-    # a ----------------------------------------------------------------
-    # Wider bowl, smoother shoulder, slightly calmer top rhythm.
-    a_p0 = (136.0, 402.0)
-
-    a_c01 = (198.0, 314.0)
-    a_c02 = (278.0, 302.0)
-    a_p1 = (326.0, 310.0)
-
-    a_c11 = (354.0, 313.0)
-    a_c12 = (372.0, 332.0)
-    a_p2 = (372.0, 360.0)
-
-    seg0 = cubic_points(a_p0, a_c01, a_c02, a_p1, steps=50)
-    seg1 = cubic_points(a_p1, a_c11, a_c12, a_p2, steps=30)
-
-    stem_down = [(372.0, 770.0)]
-    bottom_in = [(262.0, 770.0)]
-
-    a_p3 = (136.0, 666.0)
-    a_c21 = (194.0, 770.0)
-    a_c22 = (136.0, 720.0)
-
-    a_p4 = (262.0, 560.0)
-    a_c31 = (136.0, 610.0)
-    a_c32 = (198.0, 560.0)
-
-    seg2 = cubic_points(bottom_in[-1], a_c21, a_c22, a_p3, steps=35)
-    seg3 = cubic_points(a_p3, a_c31, a_c32, a_p4, steps=35)
-
-    bar_out = [(372.0, 560.0)]
-
-    a_pts = (
-        seg0 +
-        seg1[1:] +
-        stem_down +
-        bottom_in +
-        seg2[1:] +
-        seg3[1:] +
-        bar_out
-    )
-    # The hand-tuned a was drawn with absolute coordinates. Fit its
-    # centerline to the new body frame before buffering, preserving the
-    # continuous curve and the constant round stroke.
-    a_min = min(y for _, y in a_pts)
-    a_max = max(y for _, y in a_pts)
-    a_top = yXTop + X_TOP_INSET
-    a_pts = [(x, a_top + (y - a_min) * (yBase - a_top) / (a_max - a_min))
-             for x, y in a_pts]
-    glyphs["a"] = (pen.line(a_pts), W)
-
-    b_stem_x = xL + T.STEM_INSET
-    b_top = yXTop + 15.0
-    b_bot = yBase - 10.0
-    b_rx = (xR - b_stem_x) * 0.52
-    glyphs["b"] = (stem_bowl(
-        pen, stem_x=b_stem_x, top_y=b_top, bot_y=b_bot,
-        side="right", stem_top=yAsc, stem_bot=yBase,
-        bowl_rx=b_rx, overlap=10.0,
-    ), W)
-
-    d_stem_x = xR - T.STEM_INSET
-    d_top = yXTop + 15.0
-    d_bot = yBase - 10.0
-    d_rx = (d_stem_x - xL) * 0.52
-    glyphs["d"] = (stem_bowl(
-        pen, stem_x=d_stem_x, top_y=d_top, bot_y=d_bot,
-        side="left", stem_top=yAsc, stem_bot=yBase,
-        bowl_rx=d_rx, overlap=10.0,
-    ), W)
-
-    # e: use the same ellipse as c/o/g. A slightly raised crossbar and
-    # a shorter lower terminal leave a generous, reproducible aperture.
-    e_bar_y = bcY - ry * 0.12
+    # e: move the crossbar down towards the body midpoint, but extend
+    # the lower terminal only as far as the open aperture permits.
+    e_bar_y = bcY + ry * 0.05
     a_start = math.degrees(math.asin((e_bar_y - bcY) / ry)) % 360.0
     bar_end = ellipse_point(bcX, bcY, rx, ry, a_start)
     bar_start = (bcX - (bar_end[0] - bcX), e_bar_y)
-    arc_pts = ellipse_arc_points(
-        bcX, bcY, rx, ry, a_start, 78.0, clockwise=True, steps=260
-    )
+    arc_pts = ellipse_arc_points(bcX, bcY, rx, ry, a_start, 52.0,
+                                 clockwise=True, steps=260)
     glyphs["e"] = (pen.line([bar_start, bar_end] + arc_pts[1:]), W)
 
-    Wf = W + 50.0
-    fx = 260.0
+    # a: retain the original one-sided, closed lower bowl and open
+    # upper hook. Use the same bay span as n, with an explicit beam
+    # at the top and the lower bowl meeting the right-hand stem.
+    hook_drop = 4 * grid
+    a_start = (left, top + hook_drop)
+    a_rise = corner_v_to_h(a_start, 5 * grid, -hook_drop)
+    a_turn = corner_h_to_v((right - 5 * grid, top), 5 * grid, hook_drop)
+    a_bar_y = mid
+    a_bowl_cx = cx
+    a_bowl_cy = (base + a_bar_y) / 2.0
+    a_bowl_pts = ellipse_arc_points(a_bowl_cx, a_bowl_cy, bay / 2.0,
+                                    (base - a_bar_y) / 2.0,
+                                    90.0, 270.0, clockwise=False, steps=180)
+    a_pts = a_rise + a_turn + [(right, base), (a_bowl_cx, base)]
+    a_pts += a_bowl_pts[1:] + [(right, a_bar_y)]
+    glyphs["a"] = (pen.line(a_pts), W)
 
-    f_bot = yBase
+    # b/d/p/q: a D-like body with a short horizontal beam leading
+    # into the elliptical bowl. Its centerline geometry is shared;
+    # mirrored bodies get the appropriate stem extension.
+    join = left + 4 * grid
+    d_arc = ellipse_arc_points(join, mid, right - join, body_h / 2.0,
+                               270.0, 90.0, clockwise=False, steps=240)
+    left_body = pen.line([(left, base), (left, top), (join, top)]
+                         + d_arc[1:] + [(left, base)])
+    right_body = affinity.scale(left_body, xfact=-1, yfact=1, origin=(cx, mid))
+    glyphs["b"] = (pen.union(left_body, pen.vline(left, asc, top)), W)
+    glyphs["d"] = (pen.union(right_body, pen.vline(right, asc, top)), W)
+    glyphs["p"] = (pen.union(left_body, pen.vline(left, base, desc)), W)
+    glyphs["q"] = (pen.union(right_body, pen.vline(right, base, desc)), W)
 
-    y_oval_top = yAsc + 10.0
-    y_join = yAsc + 120.0
-    x_left = fx
-    x_right = 560.0
-    x_mid = (x_left + x_right) * 0.5
-
-    pts: List[Tuple[float, float]] = [(fx, f_bot), (fx, y_join)]
-
-    p0 = (x_left, y_join)
-    p3 = (x_mid, y_oval_top)
-    c1 = (x_left, y_oval_top + (y_join - y_oval_top) * 0.15)
-    c2 = (x_mid - (x_right - x_left) * 0.18, y_oval_top)
-    seg1 = cubic_points(p0, c1, c2, p3, steps=60)
-
-    p0 = p3
-    p3 = (x_right, y_join)
-    c1 = (x_mid + (x_right - x_left) * 0.18, y_oval_top)
-    c2 = (x_right, y_oval_top + (y_join - y_oval_top) * 0.15)
-    seg2 = cubic_points(p0, c1, c2, p3, steps=60)
-
-    pts += seg1[1:] + seg2[1:]
-    f_stem_and_hook = pen.line(pts)
-
-    f_cross_y = cross_y
-    f_cross = pen.hline(fx, 430.0, f_cross_y)
-
-    glyphs["f"] = (pen.union(f_stem_and_hook, f_cross), Wf)
-
-    # g: the o bowl, with a tangential right-hand stem and a compact
-    # semicircular hook. Share the descender line with p/q/y.
-    g_bowl = pen.ellipse_stroke(bcX, bcY, rx, ry)
+    # g: the actual o bowl plus an elliptical (not circular) hook.
+    # This allows a wider hook without extending the descender.
     g_stem_x = bcX + rx
-    g_hook_r = min(rx * 0.65, desc_len * 0.48)
-    g_hook_y = yDesc - g_hook_r
-    g_stem = pen.vline(g_stem_x, bcY, g_hook_y)
-    g_hook = pen.arc(g_stem_x - g_hook_r, g_hook_y, g_hook_r,
-                     0.0, 180.0, steps=180)
-    glyphs["g"] = (pen.union(g_bowl, g_stem, g_hook), W)
+    g_hook_rx = 5 * grid
+    g_hook_ry = min(4 * grid, (desc - base) * 0.53)
+    g_hook_y = desc - g_hook_ry
+    g_hook = pen.ellipse_arc(g_stem_x - g_hook_rx, g_hook_y,
+                             g_hook_rx, g_hook_ry, 0.0, 180.0, steps=200)
+    glyphs["g"] = (pen.union(bowl, pen.vline(g_stem_x, bcY, g_hook_y),
+                            g_hook), W)
 
-    hxL = xL + T.STEM_INSET
-    hxR = xR - T.STEM_INSET
-    h_left = pen.vline(hxL, yAsc, yBase)
-    h_shoulder = pen.line(shoulder_points(hxL, hxR, body_top))
-    glyphs["h"] = (pen.union(h_left, h_shoulder), W)
+    # Stems and bays. m is a square bay followed by a rounded bay.
+    # u and w are literal half-turns of n and m, respectively.
+    n = rounded_bay(left, right)
+    glyphs["n"] = (n, W)
+    glyphs["h"] = (pen.union(n, pen.vline(left, asc, top)), W)
+    u = affinity.rotate(n, 180.0, origin=(cx, mid))
+    glyphs["u"] = (u, W)
+    glyphs["y"] = (pen.union(u, pen.vline(right, base, desc)), W)
 
-    ix = cx
-    glyphs["i"] = (pen.union(pen.vline(ix, body_top, yBase), pen.dot(ix, dot_y, dot_r)), W)
-    glyphs["j"] = (pen.union(pen.vline(ix, body_top, yDesc), pen.dot(ix, dot_y, dot_r)), W)
+    Wm = W + bay
+    middle = left + bay
+    last = middle + bay
+    m_shape = pen.union(square_bay(left, middle), rounded_bay(middle, last))
+    glyphs["m"] = (m_shape, Wm)
+    glyphs["w"] = (affinity.rotate(m_shape, 180.0, origin=(Wm / 2.0, mid)), Wm)
 
-    kx = xL + T.STEM_INSET
-    ky_mid = (yXTop + yBase) / 2.0
-    glyphs["k"] = (pen.union(
-        pen.vline(kx, yAsc, yBase),
-        pen.line([(kx, ky_mid), (xR - 10.0, yXTop + 20.0)]),
-        pen.line([(kx, ky_mid), (xR - 10.0, yBase - 20.0)]),
-    ), W)
+    # r keeps the n's straight stem but has a genuinely substantial,
+    # open shoulder. Both turns use the common Bezier corner logic.
+    r_start = (left, top + 4 * grid)
+    r_rise = corner_v_to_h(r_start, 5 * grid, -4 * grid)
+    r_turn = corner_h_to_v((left + 7 * grid, top), 4 * grid, 3 * grid)
+    glyphs["r"] = (pen.union(pen.vline(left, top, base),
+                            pen.line(r_rise + r_turn)), W)
 
-    glyphs["l"] = (pen.vline(cx - 120.0, yAsc, yBase), W)
+    # f and t: common one-sided crossbar attachment. A compact f hook
+    # uses the same rounded corners rather than a separate freeform cap.
+    f_stem = left + 4 * grid
+    f_hook_y = asc + 5 * grid
+    f_up = corner_v_to_h((f_stem, f_hook_y), 5 * grid, -5 * grid)
+    f_down = corner_h_to_v(f_up[-1], 5 * grid, 4 * grid)
+    f_hook = pen.line([(f_stem, base), (f_stem, f_hook_y)] + f_up[1:] + f_down[1:])
+    glyphs["f"] = (pen.union(f_hook, pen.hline(f_stem, f_stem + 7 * grid, cross_y)), W)
+    t_stem = left + 4 * grid
+    glyphs["t"] = (pen.union(pen.vline(t_stem, asc + 2 * grid, base),
+                            pen.hline(t_stem, t_stem + 7 * grid, cross_y)), W)
 
-    n_aperture = (xR - T.STEM_INSET) - (xL + T.STEM_INSET)
+    glyphs["i"] = (pen.union(pen.vline(cx, top, base), pen.dot(cx, dot_y, dot_r)), W)
+    glyphs["j"] = (pen.union(pen.vline(cx, top, desc), pen.dot(cx, dot_y, dot_r)), W)
+    glyphs["l"] = (pen.vline(cx, asc, base), W)
 
-    Wm = W + n_aperture
-    xLm, xRm = T.LC_INSET, Wm - T.LC_INSET
+    # Diagonals: use predictable shared endpoints on the body grid.
+    glyphs["k"] = (pen.union(pen.vline(left, asc, base),
+                            pen.line([(left, mid), (right, top)]),
+                            pen.line([(left, mid), (right, base)])), W)
+    diagonal_half = 7 * grid
+    glyphs["v"] = (pen.line([(cx - diagonal_half, top), (cx, base),
+                             (cx + diagonal_half, top)]), W)
+    glyphs["x"] = (pen.union(pen.line([(left, top), (right, base)]),
+                            pen.line([(right, top), (left, base)])), W)
+    glyphs["z"] = (pen.line([(left, top), (right, top), (left, base),
+                            (right, base)]), W)
 
-    m_x1 = xLm + T.STEM_INSET
-    m_x2 = m_x1 + n_aperture
-    m_x3 = m_x2 + n_aperture
-    # Preserve the characteristic square first bay of m, then use
-    # exactly the same shoulder as h and n for the final bay.
-    m_pts = [(m_x1, yBase), (m_x1, body_top),
-             (m_x2, body_top), (m_x2, yBase), (m_x2, body_top)]
-    m_pts += shoulder_points(m_x2, m_x3, body_top)[1:]
-    glyphs["m"] = (pen.line(m_pts), Wm)
-
-    n_x1 = xL + T.STEM_INSET
-    n_x2 = xR - T.STEM_INSET
-    n_pts = [(n_x1, yBase)] + shoulder_points(n_x1, n_x2, body_top)
-    glyphs["n"] = (pen.line(n_pts), W)
-
-    glyphs["o"] = (pen.ellipse_stroke(bcX, bcY, rx, ry), W)
-
-    pq_stem_bot = yDesc
-
-    p_stem_x = xL + T.STEM_INSET
-    p_top = yXTop + 15.0
-    p_bot = yBase - 10.0
-    p_rx = (xR - p_stem_x) * 0.52
-    glyphs["p"] = (stem_bowl(
-        pen, stem_x=p_stem_x, top_y=p_top, bot_y=p_bot,
-        side="right", stem_top=p_top, stem_bot=pq_stem_bot,
-        bowl_rx=p_rx, overlap=10.0,
-    ), W)
-
-    q_stem_x = xR - T.STEM_INSET
-    q_top = yXTop + 15.0
-    q_bot = yBase - 10.0
-    q_rx = (q_stem_x - xL) * 0.52
-    glyphs["q"] = (stem_bowl(
-        pen, stem_x=q_stem_x, top_y=q_top, bot_y=q_bot,
-        side="left", stem_top=q_top, stem_bot=pq_stem_bot,
-        bowl_rx=q_rx, overlap=10.0,
-    ), W)
-
-    # r uses the same stem, shoulder height and Bezier corner logic
-    # as n, with an open, shorter shoulder and a rounded terminal.
-    rx_stem = xL + T.STEM_INSET
-    run = n_aperture * 0.80
-    rise = body_h * 0.28
-    r_start = (rx_stem, body_top + rise)
-    first = corner_v_to_h(r_start, run * 0.55, -rise)
-    second = corner_h_to_v(first[-1], run * 0.45, body_h * 0.14)
-    r_pts = [(rx_stem, yBase), (rx_stem, body_top), r_start]
-    r_pts += first[1:] + second[1:]
-    glyphs["r"] = (pen.line(r_pts), W)
-
-    # Keep the organic S skeleton, but fit it to the common body with
-    # the same optical overshoot and a width tied to the round family.
-    s_half = rx * 0.95
-    s_pts = s_from_spec(S_LC_SPEC, cx - s_half, cx + s_half,
-                        body_top, yBase, steps=84)
+    # s: keep the bespoke, smooth serpentine construction. It needs
+    # approximately the width of the round family rather than a narrow
+    # slot. Normalize actual sampled extrema before applying the pen.
+    s_half = 7.5 * grid
+    s_pts = s_from_spec(S_LC_SPEC, cx - s_half, cx + s_half, top, base, steps=100)
     s_min = min(y for _, y in s_pts)
     s_max = max(y for _, y in s_pts)
-    s_top, s_bottom = body_top - T.ROUND_OVERSHOOT, yBase + T.ROUND_OVERSHOOT
+    s_top, s_bottom = top - T.ROUND_OVERSHOOT, base + T.ROUND_OVERSHOOT
     s_pts = [(x, s_top + (y - s_min) * (s_bottom - s_top) / (s_max - s_min))
              for x, y in s_pts]
     glyphs["s"] = (pen.line(s_pts), W)
-
-    # A shorter ascender and right-only crossbar preserve t's identity,
-    # while the crossbar shares its vertical position with f.
-    tx = cx + 85.0
-    t_top = yAsc + (body_top - yAsc) * 0.24
-    t_right = tx + n_aperture * 0.55
-    glyphs["t"] = (pen.union(
-        pen.vline(tx, t_top, yBase),
-        pen.hline(tx, t_right, cross_y),
-    ), W)
-
-    ux1 = xL + 50.0
-    ux2 = xR - 50.0
-    u_top = body_top
-    u_bot = yBase
-
-    curve_dx = (ux2 - ux1) * T.SHOULDER_RUN
-    curve_dy = body_h * T.SHOULDER_DROP
-
-    curve_dx = min(curve_dx, (ux2 - ux1) - pen.r * 0.25)
-    curve_dy = min(curve_dy, (u_bot - u_top) - pen.r * 0.25)
-
-    p0 = (ux1, u_bot - curve_dy)
-    bend = corner_v_to_h(p0, dx=curve_dx, dy=curve_dy, k=T.K, steps=90)
-
-    u_pts: List[Tuple[float, float]] = []
-    u_pts += [(ux1, u_top), p0]
-    u_pts += bend[1:]
-    u_pts += [(ux2, u_bot), (ux2, u_top)]
-    glyphs["u"] = (pen.line(u_pts), W)
-
-    # Match the stem-family span instead of squeezing the diagonal v.
-    glyphs["v"] = (pen.line([(hxL, body_top), (cx, yBase), (hxR, body_top)]), W)
-
-    Ww = W + n_aperture
-    xLw, xRw = T.LC_INSET, Ww - T.LC_INSET
-
-    wx1 = xLw + T.STEM_INSET
-    wx2 = wx1 + n_aperture
-    wx3 = wx2 + n_aperture
-    w_top = body_top
-    w_bot = yBase
-
-    curve_dx = n_aperture * T.SHOULDER_RUN
-    curve_dy = body_h * T.SHOULDER_DROP
-
-    curve_dx = min(curve_dx, (wx2 - wx1) - pen.r * 0.25)
-    curve_dy = min(curve_dy, (w_bot - w_top) - pen.r * 0.25)
-
-    p0 = (wx1, w_bot - curve_dy)
-    bend = corner_v_to_h(p0, dx=curve_dx, dy=curve_dy, k=T.K, steps=90)
-
-    w_outer_pts: List[Tuple[float, float]] = []
-    w_outer_pts += [(wx1, w_top), p0]
-    w_outer_pts += bend[1:]
-    w_outer_pts += [(wx3, w_bot), (wx3, w_top)]
-
-    w_outer = pen.line(w_outer_pts)
-    w_mid = pen.vline(wx2, w_top, w_bot)
-
-    glyphs["w"] = (pen.union(w_outer, w_mid), Ww)
-
-    x1 = xL + 55.0
-    x2 = xR - 55.0
-    x_top = yXTop + X_TOP_INSET
-    x_bot = yBase
-    glyphs["x"] = (pen.union(
-        pen.line([(x1, x_top), (x2, x_bot)]),
-        pen.line([(x2, x_top), (x1, x_bot)])
-    ), W)
-
-    yx1 = xL + 50.0
-    yx2 = xR - 50.0
-    y_top = body_top
-    y_bot = yBase
-
-    y_desc_bot = yDesc
-
-    curve_dx = (yx2 - yx1) * T.SHOULDER_RUN
-    curve_dy = body_h * T.SHOULDER_DROP
-
-    curve_dx = min(curve_dx, (yx2 - yx1) - pen.r * 0.25)
-    curve_dy = min(curve_dy, (y_bot - y_top) - pen.r * 0.25)
-
-    p0 = (yx1, y_bot - curve_dy)
-    bend = corner_v_to_h(p0, dx=curve_dx, dy=curve_dy, k=T.K, steps=90)
-
-    left_and_bar_pts: List[Tuple[float, float]] = []
-    left_and_bar_pts += [(yx1, y_top), p0]
-    left_and_bar_pts += bend[1:]
-    left_and_bar_pts += [(yx2, y_bot)]
-
-    left_and_bar = pen.line(left_and_bar_pts)
-    right_stem = pen.vline(yx2, y_top, y_desc_bot)
-
-    glyphs["y"] = (pen.union(left_and_bar, right_stem), W)
-
-    z_top = yXTop + X_TOP_INSET
-    z_bot = yBase
-    glyphs["z"] = (pen.union(
-        pen.hline(xL + T.STEM_INSET, xR - T.STEM_INSET, z_top),
-        pen.line([(xR - T.STEM_INSET, z_top), (xL + T.STEM_INSET, z_bot)]),
-        pen.hline(xL + T.STEM_INSET, xR - T.STEM_INSET, z_bot),
-    ), W)
-
-    for ch in "abcdefghijklmnopqrstuvwxyz":
-        glyphs.setdefault(ch, (Polygon(), W))
 
     return glyphs
 

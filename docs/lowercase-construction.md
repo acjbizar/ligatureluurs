@@ -1,29 +1,49 @@
 # Lowercase construction
 
-The Regular (400) master is the current design reference. The other
-weights and interpolation are retained but are not the current release
-target.
+Regular (400) is the design reference. Variable-font interpolation is
+retained but is not the current release target.
 
-- Body ink height: 500 units; cap ink height: 750 units; Regular
-  monoline pen: 90 units.
-- `c e g o` use a shared ellipse, with 2 units of round overshoot.
-  The `g` attaches its descending stem tangentially to the right of that
-  ellipse; `g j p q y` share a nominal descender line.
-- `h n m` share the final shoulder geometry; `u y` use the corresponding
-  rounded bottom, and `w` uses the same corner proportions.
-- `f t` keep the right-facing crossbar at a shared height.
-- `i j` share dot diameter and clear-space ratios relative to the pen.
-- `s` retains its existing Bezier skeleton, fitted to the common body.
-- Spacing is a first optical pass by edge class, not pair kerning.
-  Stroke endpoints and attachment positions should be reusable for future
-  ligatures. Do not generate thousands of substitutions until the
-  individual glyphs and their shared construction are visually approved.
+## Dimensions
 
-Regenerate the source glyphs and static Regular font:
+1,000 UPM, 750 cap height, 500 x-height, 90-unit Regular pen. The
+nominal descender remains 190 units. The principal horizontal grid is
+25 units, the stem-to-stem bay is 300, and the rounded shoulder runs
+175 units horizontally and 150 vertically. Optical overshoot is 2 units.
+
+## Construction families
+
+- **Horizontal beams:** a square bay is a deliberate design feature.
+  The m uses a square bay followed by a rounded bay. The w is the
+  exact half-turn of m, so it has the corresponding horizontal beam.
+  Do not replace these with conventional repeated arches.
+- **Stems:** n is one rounded bay; h extends its left stem; u is the
+  exact half-turn of n; y extends the right stem of u.
+- **Bowls:** b/d/p/q share a D-like body and a short horizontal beam,
+  with the mirrored body and appropriate ascender/descender extension.
+  c/e/g/o share a separate elliptical primitive. The g hook is a
+  shallow half-ellipse with the same descender limit as p/q/y.
+- **a:** a full-width open top hook and closed lower bowl meet the
+  right stem; a short straight beam remains at the top.
+- **Crossbars:** f and t have the same right-facing crossbar height
+  and length, with the f hook using the shared Bezier corner helper.
+- **r:** open shoulder constructed with those same corner primitives.
+- **s:** a bespoke serpentine skeleton with continuous join tangents,
+  fitted to the common body with optical overshoot.
+- **Diagonals:** v/x/k/z use grid-based endpoints.
+- **Spacing:** classify the actual edge geometry; w and y are stems,
+  not diagonals. Pair kerning and large-scale ligature generation
+  remain separate later design steps.
+
+The shared bay, beam and attachment coordinates are intended to make
+future ligatures composable at the centerline level, rather than by
+blindly overlapping completed glyph outlines.
+
+## Proof
 
     python tools/generate-svgs.py
     python tools/generate-fonts.py --static
     python tools/test-metrics.py
 
-Compare `hamburgefontsiv`, `minimum`, `geography`, `office`,
-`strong`, and `type` in the letter proof.
+Compare hamburgefontsiv, minimum, minimums, avenue, wavy, geography,
+debpq, office, strong and type. Review the Regular outlines before
+making changes to the uppercase or numerals.

@@ -487,9 +487,11 @@ def optical_sidebearings(cps: List[int], left: int, right: int) -> Tuple[int, in
     if len(cps) != 1:
         return left, right
     ch = chr(cps[0])
-    round_left = "cdegosq"
-    round_right = "bcegop s".replace(" ", "")
-    diagonal = "vwxy"
+    # These are edge classes, not letter categories: a vertical-stem
+    # w/y must not be spaced as a diagonal v.
+    round_left = "cdegoqs"
+    round_right = "bcegops"
+    diagonal = "vx"
     if ch in round_left:
         left -= 10
     if ch in round_right:
@@ -498,7 +500,7 @@ def optical_sidebearings(cps: List[int], left: int, right: int) -> Tuple[int, in
         left -= 15
         right -= 15
     if ch in "ftr":
-        right -= 25
+        right -= 20
     return max(0, left), max(0, right)
 
 
