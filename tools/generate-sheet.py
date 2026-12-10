@@ -12,6 +12,8 @@ import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
+
+from project_paths import repo_path
 from typing import Dict, Optional, Tuple, List
 
 
@@ -283,8 +285,8 @@ def render_wrapped_sample(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--in", dest="in_dir", type=Path, default=Path("sketches"), help="Input dir with per-glyph SVGs")
-    ap.add_argument("--out", dest="out_file", type=Path, default=Path("sketches/sheet.svg"), help="Output sheet SVG")
+    ap.add_argument("--in", dest="in_dir", type=repo_path, default=repo_path("sketches"), help="Input dir with per-glyph SVGs")
+    ap.add_argument("--out", dest="out_file", type=repo_path, default=repo_path("sketches/sheet.svg"), help="Output sheet SVG")
     ap.add_argument("--scale", type=float, default=0.35, help="Scale factor for glyphs on the sheet")
     ap.add_argument("--cols", type=int, default=13, help="Columns for the A–Z / a–z grids")
     ap.add_argument("--pad", type=float, default=90.0, help="Inner horizontal padding in glyph units inside each cell")

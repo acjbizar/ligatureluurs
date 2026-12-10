@@ -5,6 +5,8 @@ import argparse
 import math
 from dataclasses import dataclass
 from pathlib import Path
+
+from project_paths import repo_path
 from typing import Dict, List, Tuple, Union
 
 from shapely import affinity
@@ -1593,7 +1595,7 @@ def build_punctuation(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--chars", type=str, default="", help="Generate only these characters (e.g. --chars n or --chars aen012)")
-    ap.add_argument("--out", type=Path, default=Path("sketches"))
+    ap.add_argument("--out", type=repo_path, default=repo_path("sketches"))
     ap.add_argument("--stroke", type=float, default=REGULAR_STROKE)
     ap.add_argument("--resolution", type=int, default=64)
     args = ap.parse_args()

@@ -33,6 +33,8 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+from project_paths import REPO_ROOT
 from typing import Dict, List, Optional, Set
 
 
@@ -365,7 +367,7 @@ def main() -> int:
     )
     args = ap.parse_args()
 
-    repo_root = Path(__file__).resolve().parents[1]  # tools/.. -> repo root
+    repo_root = REPO_ROOT
     dist_fonts_dir = repo_root / "dist" / "fonts"
     out_path = repo_root / "data" / "manifest.json"
 

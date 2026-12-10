@@ -31,6 +31,8 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from project_paths import repo_path
 from typing import Optional, Tuple
 from io import BytesIO
 
@@ -241,8 +243,8 @@ def composite_square(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--in", dest="in_dir", type=Path, default=Path("sketches"), help="Input SVG dir")
-    ap.add_argument("--out", dest="out_dir", type=Path, default=Path("dist/images"), help="Output PNG dir")
+    ap.add_argument("--in", dest="in_dir", type=repo_path, default=repo_path("sketches"), help="Input SVG dir")
+    ap.add_argument("--out", dest="out_dir", type=repo_path, default=repo_path("dist/images"), help="Output PNG dir")
     ap.add_argument("--glob", dest="glob_pat", type=str, default="character-*.svg", help="Which SVG files to convert")
     ap.add_argument("--size", type=int, default=1080, help="Output square size in pixels")
     ap.add_argument("--pad", type=int, default=120, help="Padding inside the square in pixels")

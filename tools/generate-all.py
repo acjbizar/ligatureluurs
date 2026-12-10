@@ -5,7 +5,7 @@ tools/generate-all.py
 
 Runs all project generators in a sensible order:
 
-1) tools/generate-svg.py        -> sketches/character-*.svg
+1) tools/generate-svgs.py        -> sketches/character-*.svg
 2) tools/generate-sheet.py      -> sketches/sheet.svg (or whatever your sheet script outputs)
 3) tools/generate-images.py     -> dist/images/*.png
 4) tools/generate-fonts.py      -> dist/fonts/ligatureluurs.{ttf,woff,woff2}
@@ -28,10 +28,12 @@ import argparse
 import subprocess
 import sys
 from pathlib import Path
+
+from project_paths import REPO_ROOT, repo_path
 from typing import List
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT
 PY = sys.executable
 
 
@@ -47,11 +49,11 @@ def run(cmd: List[str]) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stroke", type=float, default=None, help="Stroke width for generate-svg.py")
-    ap.add_argument("--resolution", type=int, default=None, help="Resolution for generate-svg.py")
-    ap.add_argument("--svg-out", type=str, default=None, help="Output dir for generate-svg.py (default: sketches)")
+    ap.add_argument("--stroke", type=float, default=None, help="Stroke width for generate-svgs.py")
+    ap.add_argument("--resolution", type=int, default=None, help="Resolution for generate-svgs.py")
+    ap.add_argument("--svg-out", type=repo_path, default=None, help="Output dir for generate-svgs.py (default: sketches)")
 
-    ap.add_argument("--sheet-out", type=str, default=None, help="Output path/dir for sheet generator (if supported)")
+    ap.add_argument("--sheet-out", type=repo_path, default=None, help="Output path/dir for sheet generator (if supported)")
 
     ap.add_argument("--size", type=int, default=None, help="PNG square size for generate-images.py")
     ap.add_argument("--pad", type=int, default=None, help="PNG padding for generate-images.py")
@@ -69,7 +71,7 @@ def main() -> None:
 
     tools = ROOT / "tools"
     scripts = {
-        "svg": tools / "generate-svg.py",
+        "svg": tools / "generate-svgs.py",
         "sheet": tools / "generate-sheet.py",
         "images": tools / "generate-images.py",
         "fonts": tools / "generate-fonts.py",
@@ -78,7 +80,7 @@ def main() -> None:
     # --- 1) SVG glyphs ---
     svg_cmd = [PY, str(scripts["svg"])]
     if args.svg_out:
-        svg_cmd += ["--out", args.svg_out]
+        svg_cmd += ["--out", str(args.svg_out)]
     if args.stroke is not None:
         svg_cmd += ["--stroke", str(args.stroke)]
     if args.resolution is not None:
@@ -88,9 +90,11 @@ def main() -> None:
     # --- 2) Sheet ---
     if not args.skip_sheet and scripts["sheet"].exists():
         sheet_cmd = [PY, str(scripts["sheet"])]
+        if args.svg_out:
+            sheet_cmd += ["--in", str(args.svg_out)]
         # Only pass --out if your sheet script supports it; keep it optional
         if args.sheet_out:
-            sheet_cmd += ["--out", args.sheet_out]
+            sheet_cmd += ["--out", str(args.sheet_out)]
         run(sheet_cmd)
     else:
         if args.skip_sheet:
@@ -101,6 +105,8 @@ def main() -> None:
     # --- 3) PNG images ---
     if not args.skip_images and scripts["images"].exists():
         img_cmd = [PY, str(scripts["images"])]
+        if args.svg_out:
+            img_cmd += ["--in", str(args.svg_out)]
         if args.size is not None:
             img_cmd += ["--size", str(args.size)]
         if args.pad is not None:

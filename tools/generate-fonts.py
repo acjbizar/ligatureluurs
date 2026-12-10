@@ -56,6 +56,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
+
+from project_paths import REPO_ROOT, repo_path
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from ligatureluurs_metrics import UPM, SVG_HEIGHT, INK_BASELINE, CAP_HEIGHT, X_HEIGHT, REGULAR_STROKE
@@ -91,7 +93,6 @@ class Metrics:
 
 M = Metrics()
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GLYPH_SCRIPT = REPO_ROOT / "tools" / "generate-svgs.py"
 DEFAULT_CSS_IN = REPO_ROOT / "src" / "style" / "main.css"
 
@@ -101,7 +102,7 @@ FILENAME_RE = re.compile(r"^character-(?P<codes>u[0-9a-f]+(?:_u[0-9a-f]+)*)\.svg
 
 def run(cmd: List[str]) -> None:
     print(">>", " ".join(str(x) for x in cmd))
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, cwd=REPO_ROOT, check=True)
 
 
 def parse_codepoints_from_filename(name: str) -> Optional[List[int]]:
@@ -1008,8 +1009,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
 
     # Keep legacy inputs/outputs working.
-    ap.add_argument("--in", dest="in_dir", type=Path, default=Path("sketches"))
-    ap.add_argument("--out", dest="out_dir", type=Path, default=Path("dist/fonts"))
+    ap.add_argument("--in", dest="in_dir", type=repo_path, default=repo_path("sketches"))
+    ap.add_argument("--out", dest="out_dir", type=repo_path, default=repo_path("dist/fonts"))
     ap.add_argument("--family", type=str, default="Ligatureluurs")
     ap.add_argument("--style", type=str, default="Regular")
     ap.add_argument("--version", type=str, default="1.0")
@@ -1036,7 +1037,7 @@ def main() -> None:
         help="Build separate normal static fonts (Thin/Regular/Bold) instead of one variable font.",
     )
 
-    ap.add_argument("--glyph-script", type=Path, default=DEFAULT_GLYPH_SCRIPT,
+    ap.add_argument("--glyph-script", type=repo_path, default=DEFAULT_GLYPH_SCRIPT,
                     help="Path to tools/generate-svgs.py (assumed by default).")
     ap.add_argument("--chars", type=str, default="", help="Optional: pass through to glyph generator.")
     ap.add_argument("--resolution", type=int, default=64, help="Pass through to glyph generator.")
@@ -1051,7 +1052,7 @@ def main() -> None:
 
     ap.add_argument("--resample", type=int, default=192,
                     help="Resample every contour to N points (required for stable interpolation).")
-    ap.add_argument("--build-dir", type=Path, default=Path("build/vf"),
+    ap.add_argument("--build-dir", type=repo_path, default=repo_path("build/vf"),
                     help="Where master SVGs/TTFs and the designspace are written.")
     ap.add_argument("--no-generate", action="store_true",
                     help="Do NOT call tools/generate-svgs.py; assume master SVG dirs already exist in build-dir.")
