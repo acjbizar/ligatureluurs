@@ -169,7 +169,8 @@ class InkMetricsTest(unittest.TestCase):
         m = generator.Metrics(stroke=90.0)
         pen = generator.Mono(stroke=90.0)
         lower = generator.build_lowercase(m, pen)
-        ligatures = generator.build_ligature_grammar(m)
+        ligatures = {seq: value for seq, value in generator.build_ligature_grammar(m).items()
+                     if set(seq) <= set(UPPER_BEAM) | set(LOWER_BEAM)}
         self.assertEqual(len(ligatures), 90)
         counts = {**UPPER_BEAM, **LOWER_BEAM}
         for seq, (skeleton, width) in ligatures.items():
@@ -188,6 +189,30 @@ class InkMetricsTest(unittest.TestCase):
             shape = pen.union(*(pen.line(path) for path in skeleton.paths()))
             self.assertEqual(width, lower[single][1])
             self.assertLess(shape.symmetric_difference(lower[single][0]).area, .001)
+
+    def test_crossbar_ligatures(self):
+        for stroke in (70.0, 90.0, 120.0):
+            m = generator.Metrics(stroke=stroke)
+            pen = generator.Mono(stroke=stroke)
+            ligatures = generator.build_crossbar_ligatures(m)
+            self.assertEqual(len(ligatures), 30)
+            self.assertEqual(len(generator.build_ligature_grammar(m)), 120)
+            for seq, (skeleton, width) in ligatures.items():
+                with self.subTest(sequence=seq, stroke=stroke):
+                    bars = [s for c in skeleton.chains for s in c
+                            if s.role == "shared-crossbar"]
+                    self.assertEqual(len(bars), 1)
+                    self.assertEqual(bars[0].points[0][1], bars[0].points[-1][1])
+                    self.assertEqual(len(skeleton.dots), int(seq.endswith("i")))
+                    shape = generator.render_skeleton(pen, skeleton)
+                    self.assertTrue(shape.is_valid)
+                    self.assertFalse(shape.is_empty)
+                    self.assertEqual(shape.geom_type, "MultiPolygon" if seq.endswith("i") else "Polygon")
+                    if seq.endswith("i"):
+                        self.assertEqual(len(shape.geoms), 2)
+                    self.assertAlmostEqual(shape.bounds[3], INK_BASELINE, delta=1)
+                    self.assertGreaterEqual(shape.bounds[0], 0)
+                    self.assertLessEqual(shape.bounds[2], width)
 
     def test_period_baseline(self):
         for stroke in (70.0, 90.0, 120.0):

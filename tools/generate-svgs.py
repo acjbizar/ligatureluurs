@@ -11,6 +11,7 @@ from project_paths import repo_path
 from stroke_grammar import (
     KAPPA, stem_bays, open_shoulder, segment,
     stem_ligature_sequences, compose_stem_sequence,
+    Skeleton, turn, crossbar_ligature_sequences, compose_crossbar_sequence,
 )
 from typing import Dict, List, Tuple, Union
 
@@ -1014,7 +1015,53 @@ def build_ligature_grammar(m: Metrics):
             sequence, left, top, base, f.yAsc, f.yDesc,
             T.BAY, T.SHOULDER_ENTRY, T.SHOULDER_RUN, T.SHOULDER_DROP)
         result[sequence] = (skeleton, f.W + (count - 1) * T.BAY)
+    # The crossbar family uses the same centerline machinery and pen.
+    result.update(build_crossbar_ligatures(m))
     return result
+
+
+def crossbar_stems(m: Metrics):
+    """Unbarred stems, with main attachment post at x=0."""
+    f = make_lc_frame(m)
+    top, base, asc = f.yXTop + X_TOP_INSET, f.yBase, f.yAsc
+    grid = T.GRID
+    hook_y = asc + 5 * grid
+    f_stem = Skeleton(((
+        segment("stem", (0.0, base), (0.0, hook_y)),
+        turn("hook-entry", (0.0, hook_y), (4 * grid, asc), True),
+        turn("hook-exit", (4 * grid, asc), (8 * grid, asc + 4 * grid), False),
+    ),))
+    dot_r = m.stroke / 2 * T.DOT_DIAMETER
+    dot_y = top - m.stroke / 2 - m.stroke * T.DOT_CLEARANCE - dot_r
+    h, _ = build_stem_grammar(m)["h"]
+    left = f.cx - T.BAY / 2
+    return {
+        "f": f_stem,
+        "t": Skeleton(((segment("stem", (0.0, asc + 2 * grid), (0.0, base)),),)),
+        "i": Skeleton(((segment("stem", (0.0, top), (0.0, base)),),),
+                      (((0.0, dot_y), dot_r),)),
+        "l": Skeleton(((segment("stem", (0.0, asc), (0.0, base)),),)),
+        "h": h.transformed(lambda p: (p[0] - left, p[1])),
+    }
+
+
+def render_skeleton(pen: Mono, skeleton: Skeleton) -> Geom:
+    return pen.union(*(pen.line(path) for path in skeleton.paths()),
+                     *(pen.dot(x, y, radius) for (x, y), radius in skeleton.dots))
+
+
+def build_crossbar_ligatures(m: Metrics):
+    f = make_lc_frame(m)
+    stems = crossbar_stems(m)
+    left = f.cx - T.BAY / 2
+    cross_y = f.yXTop + X_TOP_INSET + T.CROSSBAR_DROP
+    pitch = 14 * T.GRID
+    cross_run = 6 * T.GRID
+    return {
+        seq: (compose_crossbar_sequence(seq, stems, left, cross_y, pitch, cross_run),
+              f.W + (len(seq) - 1) * pitch)
+        for seq in crossbar_ligature_sequences()
+    }
 
 
 def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
@@ -1100,18 +1147,13 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     for ch, (skeleton, width) in build_stem_grammar(m).items():
         glyphs[ch] = (pen.union(*(pen.line(path) for path in skeleton.paths())), width)
 
-    # f and t: common one-sided crossbar attachment. A compact f hook
-    # uses the same rounded corners rather than a separate freeform cap.
-    f_stem = left + 4 * grid
-    f_hook_y = asc + 5 * grid
-    f_up = corner_v_to_h((f_stem, f_hook_y), 4 * grid, -5 * grid)
-    f_down = corner_h_to_v(f_up[-1], 4 * grid, 4 * grid)
-    f_hook = pen.line([(f_stem, base), (f_stem, f_hook_y)] + f_up[1:] + f_down[1:])
-    cross_run = 6 * grid
-    glyphs["f"] = (pen.union(f_hook, pen.hline(f_stem, f_stem + cross_run, cross_y)), W)
-    t_stem = left + 4 * grid
-    glyphs["t"] = (pen.union(pen.vline(t_stem, asc + 2 * grid, base),
-                            pen.hline(t_stem, t_stem + cross_run, cross_y)), W)
+    # f/t share the same source skeleton as their ligatures. The
+    # standalone glyphs retain the original one-sided 150-unit beam.
+    stems = crossbar_stems(m)
+    for ch in "ft":
+        skeleton = compose_crossbar_sequence(ch, stems, left + 4 * grid,
+                                              cross_y, cross_run=6 * grid)
+        glyphs[ch] = (render_skeleton(pen, skeleton), W)
 
     glyphs["i"] = (pen.union(pen.vline(cx, top, base), pen.dot(cx, dot_y, dot_r)), W)
     j_tail = beam_tail_points(cx, top, desc, 4 * grid, 4 * grid, cx - 6 * grid)
@@ -1395,7 +1437,7 @@ def main() -> None:
     # A partial --chars run intentionally changes only the selected glyphs.
     ligatures = build_ligature_grammar(m) if not args.no_ligatures and not args.chars else {}
     for sequence, (skeleton, width) in ligatures.items():
-        g = pen.union(*(pen.line(path) for path in skeleton.paths()))
+        g = render_skeleton(pen, skeleton)
         write_svg(out / codepoint_filename(sequence), width, m, g)
 
     print(f"Wrote {count} character SVGs and {len(ligatures)} ligature SVGs to: {out}")
@@ -1405,7 +1447,7 @@ def main() -> None:
             "stroke": args.stroke,
             "glyphs": {ch: {"width": width, "chains": skeleton.record()}
                        for ch, (skeleton, width) in build_stem_grammar(m).items()},
-            "ligatures": {seq: {"width": width, "chains": skeleton.record()}
+            "ligatures": {seq: {"width": width, "chains": skeleton.record(), "dots": skeleton.dots}
                           for seq, (skeleton, width) in ligatures.items()},
         }
         args.grammar_out.parent.mkdir(parents=True, exist_ok=True)

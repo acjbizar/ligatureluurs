@@ -143,3 +143,20 @@ A partial --chars run does not regenerate ligatures; --no-ligatures
 skips writing new ligature sketches but does not delete existing ones.
 Use a fresh output directory for a build without those sketches.
 Variable-font compatibility is not a goal of this iteration.
+
+
+## Shared crossbar ligatures
+
+The full repertoire now contains 120 sequences: 90 stem/bay ligatures
+and 30 crossbar ligatures. The latter use the same unbarred f/t
+skeletons as the standalone letters, a 350-unit stem pitch, and a
+single continuous beam at the existing crossbar height.
+
+- Every two- and three-letter sequence of f/t (12).
+- One or two f/t followed by i/l/h (18).
+- Preserve the i dot and h shoulder; stop the bar at their main stem
+  (also for l). A final f/t keeps its 150-unit terminal projection.
+
+Both the Ligatures and Crossbars presets in tools/letter-sample.html
+show the new repertoire and sample words. Toggle liga to compare.
+No font binaries are published by this change; build locally.

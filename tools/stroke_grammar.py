@@ -39,13 +39,15 @@ class Skeleton:
     # Each chain is a continuous path. Separate chains may share strokes or
     # junctions; they are united only when rendering with the pen.
     chains: tuple[tuple[Stroke, ...], ...]
+    dots: tuple[tuple[Point, float], ...] = ()
 
     def transformed(self, transform):
         return Skeleton(tuple(tuple(s.transformed(transform) for s in chain)
-                              for chain in self.chains))
+                              for chain in self.chains),
+                        tuple((transform(center), radius) for center, radius in self.dots))
 
     def extend(self, *strokes):
-        return Skeleton(self.chains + tuple((s,) for s in strokes))
+        return Skeleton(self.chains + tuple((s,) for s in strokes), self.dots)
 
     def paths(self):
         for chain in self.chains:
@@ -187,3 +189,38 @@ def compose_stem_sequence(sequence, left, top, base, asc, desc,
         offset += count
         i = j
     return Skeleton(tuple(chains)), offset
+
+
+def crossbar_ligature_sequences():
+    """All f/t pairs and triples, optionally terminating in i/l/h."""
+    from itertools import product
+    for length in (2, 3):
+        for chars in product("ft", repeat=length):
+            yield "".join(chars)
+    for length in (1, 2):
+        for chars in product("ft", repeat=length):
+            for terminal in "ilh":
+                yield "".join(chars) + terminal
+
+
+def compose_crossbar_sequence(sequence, stems, left, cross_y,
+                              pitch=350.0, cross_run=150.0):
+    """Position stem skeletons and draw exactly one shared horizontal bar.
+
+    Each source stem has its main post at x=0. Only the last f/t has a
+    projecting terminal; i/l/h instead receive the bar at their main post.
+    The pitch leaves room for the f hook without touching its neighbor.
+    """
+    if not sequence or any(ch not in "ft" for ch in sequence[:-1]) or sequence[-1] not in "ftilh":
+        raise ValueError("Unsupported crossbar sequence")
+    chains, dots = [], []
+    for i, ch in enumerate(sequence):
+        x = left + i * pitch
+        placed = stems[ch].transformed(lambda p: (p[0] + x, p[1]))
+        chains.extend(placed.chains)
+        dots.extend(placed.dots)
+    right = left + (len(sequence) - 1) * pitch
+    if sequence[-1] in "ft":
+        right += cross_run
+    chains.append((segment("shared-crossbar", (left, cross_y), (right, cross_y)),))
+    return Skeleton(tuple(chains), tuple(dots))
