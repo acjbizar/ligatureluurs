@@ -148,6 +148,12 @@ def beam_serpent_points(
     return [(cx + terminal_run, top)] + upper + lower + [(cx - terminal_run, base)]
 
 
+def beam_tail_points(x: float, start_y: float, bottom: float,
+                     run: float, drop: float, end_x: float) -> List[Tuple[float, float]]:
+    """Descending stem, smooth left turn, horizontal terminal beam."""
+    return [(x, start_y)] + corner_v_to_h((x, bottom - drop), -run, drop) + [(end_x, bottom)]
+
+
 def cubic_points(
     p0: Tuple[float, float],
     p1: Tuple[float, float],
@@ -625,8 +631,8 @@ def build_uppercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     arc2_pts = ellipse_arc_points(cx, yMid, G_RX, G_RY, g_a1, g_a2, clockwise=True, steps=90)
 
     p0 = arc2_pts[-1]
-    p3 = (cx + G_RX * 0.773, yMid)
-    p4 = (cx + 35.0, yMid)
+    p3 = (cx + G_RX * 0.80, yMid)
+    p4 = (cx + T.GRID, yMid)
 
     a = math.radians(g_a2)
     tvx, tvy = (math.sin(a) * G_RX, -math.cos(a) * G_RY)
@@ -651,16 +657,17 @@ def build_uppercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
         pen.hline(xL, xR, yMid),
     ), W)
 
-    glyphs["I"] = (pen.vline(cx, yTop, yBase), W)
+    # Symmetric beams distinguish I from the unadorned lowercase l
+    # and the asymmetric numeral 1.
+    i_half = 5 * T.GRID
+    glyphs["I"] = (pen.union(pen.vline(cx, yTop, yBase),
+                            pen.hline(cx - i_half, cx + i_half, yTop),
+                            pen.hline(cx - i_half, cx + i_half, yBase)), W)
 
-    jx = xR - 120.0
-    hook_r = 150.0
-    hook_cx = jx - hook_r
-    hook_cy = yBase - hook_r
-    glyphs["J"] = (pen.union(
-        pen.vline(jx, yTop, hook_cy),
-        pen.arc(hook_cx, hook_cy, hook_r, 0.0, 180.0, steps=150),
-    ), W)
+    # J shares the beam-tail construction with g and j.
+    jx = xR - 3 * T.GRID
+    glyphs["J"] = (pen.line(beam_tail_points(
+        jx, yTop, yBase, 6 * T.GRID, 6 * T.GRID, xL + T.GRID)), W)
 
     glyphs["K"] = (pen.union(
         pen.vline(xL, yTop, yBase),
@@ -785,13 +792,13 @@ def build_digits(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     # ------------------------------------------------------------------
     # Shared optical frame for all digits
     # ------------------------------------------------------------------
-    yD_top = yTop + ory * 0.08
-    yD_bot = yBase - ory * 0.06
+    yD_top = m.CAP_TOP
+    yD_bot = m.BASE
     yD_mid = (yD_top + yD_bot) / 2.0
     hD = yD_bot - yD_top
 
     # Rounded digits need a little overshoot to look equal in height.
-    round_overshoot = hD * 0.015
+    round_overshoot = T.ROUND_OVERSHOOT
     yR_top = yD_top - round_overshoot
     yR_bot = yD_bot + round_overshoot
     yR_mid = (yR_top + yR_bot) / 2.0
@@ -865,7 +872,7 @@ def build_digits(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     # 4 ----------------------------------------------------------------
     # Increase the triangular counter rather than thinning its strokes.
     x4_stem = xR + T.GRID / 2.0
-    y4_top = yD_top + ory * 0.015
+    y4_top = yD_top
     y4_cross = yD_mid + hD * 0.07
     x4_left = xL - T.GRID
 
@@ -1004,11 +1011,11 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     # e: optically wider variant of the o ellipse. Raise the bar
     # one grid unit to open the lower white space.
     e_rx = rx + grid
-    e_bar_y = bcY - grid
+    e_bar_y = bcY - grid / 2.0
     a_start = math.degrees(math.asin((e_bar_y - bcY) / ry)) % 360.0
     bar_end = ellipse_point(bcX, bcY, e_rx, ry, a_start)
     bar_start = (bcX - (bar_end[0] - bcX), e_bar_y)
-    arc_pts = ellipse_arc_points(bcX, bcY, e_rx, ry, a_start, 52.0,
+    arc_pts = ellipse_arc_points(bcX, bcY, e_rx, ry, a_start, 58.0,
                                  clockwise=True, steps=260)
     glyphs["e"] = (pen.line([bar_start, bar_end] + arc_pts[1:]), W)
 
@@ -1016,10 +1023,11 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     # upper hook. Use the same bay span as n, with an explicit beam
     # at the top and the lower bowl meeting the right-hand stem.
     hook_drop = 4 * grid
-    a_start = (left, top + hook_drop)
-    a_rise = corner_v_to_h(a_start, 5 * grid, -hook_drop)
+    # Start the upper hook higher, leaving a larger entry aperture.
+    a_start = (left + grid, top + 2 * grid)
+    a_rise = corner_v_to_h(a_start, 4 * grid, -2 * grid)
     a_turn = corner_h_to_v((right - 5 * grid, top), 5 * grid, hook_drop)
-    a_bar_y = mid
+    a_bar_y = mid - grid
     a_bowl_cx = cx
     a_bowl_cy = (base + a_bar_y) / 2.0
     a_bowl_pts = ellipse_arc_points(a_bowl_cx, a_bowl_cy, bay / 2.0,
@@ -1046,8 +1054,9 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     # g: the o bowl plus a descender that turns into a horizontal
     # beam, rather than a miniature semicircular hook.
     g_stem_x = bcX + rx
-    g_turn = corner_v_to_h((g_stem_x, desc - 3 * grid), -6 * grid, 3 * grid)
-    g_tail = [(g_stem_x, bcY)] + g_turn + [(bcX - rx * 0.8, desc)]
+    # A slightly deeper turn distributes curvature over a longer arc.
+    g_tail = beam_tail_points(g_stem_x, bcY, desc, 6 * grid,
+                              4 * grid, bcX - rx * 0.8)
     glyphs["g"] = (pen.union(bowl, pen.line(g_tail)), W)
 
     # Stems and bays. m is a square bay followed by a rounded bay.
@@ -1078,16 +1087,18 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     # uses the same rounded corners rather than a separate freeform cap.
     f_stem = left + 4 * grid
     f_hook_y = asc + 5 * grid
-    f_up = corner_v_to_h((f_stem, f_hook_y), 5 * grid, -5 * grid)
-    f_down = corner_h_to_v(f_up[-1], 5 * grid, 4 * grid)
+    f_up = corner_v_to_h((f_stem, f_hook_y), 4 * grid, -5 * grid)
+    f_down = corner_h_to_v(f_up[-1], 4 * grid, 4 * grid)
     f_hook = pen.line([(f_stem, base), (f_stem, f_hook_y)] + f_up[1:] + f_down[1:])
-    glyphs["f"] = (pen.union(f_hook, pen.hline(f_stem, f_stem + 7 * grid, cross_y)), W)
+    cross_run = 6 * grid
+    glyphs["f"] = (pen.union(f_hook, pen.hline(f_stem, f_stem + cross_run, cross_y)), W)
     t_stem = left + 4 * grid
     glyphs["t"] = (pen.union(pen.vline(t_stem, asc + 2 * grid, base),
-                            pen.hline(t_stem, t_stem + 7 * grid, cross_y)), W)
+                            pen.hline(t_stem, t_stem + cross_run, cross_y)), W)
 
     glyphs["i"] = (pen.union(pen.vline(cx, top, base), pen.dot(cx, dot_y, dot_r)), W)
-    glyphs["j"] = (pen.union(pen.vline(cx, top, desc), pen.dot(cx, dot_y, dot_r)), W)
+    j_tail = beam_tail_points(cx, top, desc, 4 * grid, 4 * grid, cx - 6 * grid)
+    glyphs["j"] = (pen.union(pen.line(j_tail), pen.dot(cx, dot_y, dot_r)), W)
     glyphs["l"] = (pen.vline(cx, asc, base), W)
 
     # Diagonals: use predictable shared endpoints on the body grid.

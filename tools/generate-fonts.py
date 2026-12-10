@@ -49,6 +49,7 @@ from __future__ import annotations
 import argparse
 import html
 import itertools
+import json
 import math
 import re
 import sys
@@ -560,6 +561,8 @@ def build_ttf_from_svg_dir(
     collect_hmtx_out: Optional[Dict[str, Tuple[int, int]]] = None,
     lsb_pad: int = 55,
     rsb_pad: int = 55,
+    optical_kerning: bool = False,
+    optical_report: Optional[Path] = None,
 ):
     """
     Build a static master TTF from a directory of character-*.svg files.
@@ -582,6 +585,7 @@ def build_ttf_from_svg_dir(
 
     contour_counts: Dict[str, int] = {}
     glyph_bounds: Dict[str, Tuple[int, int, int, int]] = {}
+    optical_contours = {}
 
     global_xmin = 0
     global_ymin = 0
@@ -719,6 +723,9 @@ def build_ttf_from_svg_dir(
 
         if collect_outline_data_out is not None:
             collect_outline_data_out[gname] = contours_fc
+
+        if optical_kerning:
+            optical_contours[gname] = contours_fc
 
         # Draw glyph
         pen = TTGlyphPen(None)
@@ -858,6 +865,14 @@ def build_ttf_from_svg_dir(
     if substitutions:
         fea_lines += ["feature liga {", *substitutions, "} liga;"]
     pairs = terminal_kerning(cmap)
+    if optical_kerning:
+        from optical_kerning import optical_pairs
+        pairs, report = optical_pairs(cmap, optical_contours, hmtx, pairs)
+        if optical_report is not None:
+            optical_report.parent.mkdir(parents=True, exist_ok=True)
+            optical_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(f"[optical] {len(pairs)} nonzero kerning pairs")
+    font._ligatureluurs_kerning_pairs = pairs
     if pairs:
         fea_lines += ["feature kern {"]
         fea_lines += [f"  pos {left} {right} {value};" for left, right, value in pairs]
@@ -1050,7 +1065,7 @@ def write_svg_font(
         unicode_value = unicode_map.get(gname)
         lines.append(glyph_tag(gname, unicode_value))
 
-    for left, right, value in terminal_kerning(cmap):
+    for left, right, value in getattr(font, "_ligatureluurs_kerning_pairs", terminal_kerning(cmap)):
         # SVG hkern uses positive values for tightening, unlike GPOS.
         lines.append(
             f'      <hkern g1="{esc_attr(left)}" g2="{esc_attr(right)}" k="{-value}" />'
@@ -1093,6 +1108,8 @@ def main() -> None:
 
     # Modes
     ap.add_argument("--static", action="store_true", help="Build a single static font from --in (old behavior).")
+    ap.add_argument("--optical-kerning", action="store_true", help="Experiment with contour-based spacing (static only).")
+    ap.add_argument("--optical-report", type=repo_path, default=repo_path("data/optical-kerning.json"))
     ap.add_argument(
         "--no-variable",
         action="store_true",
@@ -1119,6 +1136,8 @@ def main() -> None:
     ap.add_argument("--no-generate", action="store_true",
                     help="Do NOT call tools/generate-svgs.py; assume master SVG dirs already exist in build-dir.")
     args = ap.parse_args()
+    if args.optical_kerning and not args.static:
+        ap.error("--optical-kerning requires --static")
 
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1150,6 +1169,8 @@ def main() -> None:
             collect_hmtx_out=hmtx_data if want_svg else None,
             lsb_pad=int(args.lsb_pad),
             rsb_pad=int(args.rsb_pad),
+            optical_kerning=args.optical_kerning,
+            optical_report=args.optical_report,
         )
         save_font_with_formats(font, base_out, binary_formats)
 

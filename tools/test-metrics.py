@@ -116,6 +116,32 @@ class InkMetricsTest(unittest.TestCase):
                     self.assertAlmostEqual(INK_BASELINE - top, X_HEIGHT + 2, delta=1)
                     self.assertAlmostEqual(bottom, INK_BASELINE + 2, delta=1)
 
+    def test_regular_refinement(self):
+        m = generator.Metrics(stroke=90.0)
+        pen = generator.Mono(stroke=90.0)
+        upper = generator.build_uppercase(m, pen)
+        lower = generator.build_lowercase(m, pen)
+        digits = generator.build_digits(m, pen)
+        self.assertGreater(upper["I"][0].bounds[2] - upper["I"][0].bounds[0], 300)
+        self.assertEqual(len(lower["j"][0].geoms), 2)
+        for ch in "0123456789":
+            g = digits[ch][0]
+            self.assertTrue(g.is_valid, ch)
+            self.assertAlmostEqual(INK_BASELINE - g.bounds[1], CAP_HEIGHT, delta=3, msg=ch)
+            self.assertAlmostEqual(g.bounds[3], INK_BASELINE, delta=3, msg=ch)
+        for ch in "ae g".replace(" ", ""):
+            self.assertEqual(len(lower[ch][0].interiors), 1, ch)
+
+    def test_optical_spacing(self):
+        from optical_kerning import optical_pairs
+        a = [(0, 0), (100, 0), (100, 500), (0, 500)]
+        b = [(0, 0), (100, 0), (100, 500), (0, 500)]
+        pairs, report = optical_pairs({65: "A", 66: "B"},
+                                     {"A": [a], "B": [b]},
+                                     {"A": (300, 0), "B": (300, 0)}, [])
+        self.assertIn(("A", "B", -65), pairs)
+        self.assertEqual(len(report), 4)
+
     def test_period_baseline(self):
         for stroke in (70.0, 90.0, 120.0):
             m = generator.Metrics(stroke=stroke)

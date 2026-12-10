@@ -58,3 +58,24 @@ blindly overlapping completed glyph outlines.
 Compare hamburgefontsiv, minimum, minimums, avenue, wavy, geography,
 debpq, office, strong and type. Review the Regular outlines before
 making changes to the uppercase or numerals.
+
+## Regular refinement and experimental spacing
+
+- Raise the a's middle beam 25 units and open the upper hook. The e's bar
+  moves down 12.5 units from the previous revision; shorten its lower terminal.
+- Shorter f hook and shared 150-unit crossbars on f/t.
+- G's horizontal terminal is slightly longer; g, j and J share the
+  beam-tail primitive. Capital I has symmetric beams; l and 1 retain their shapes.
+- Lining numerals share the cap-height and baseline; round overshoot is 2 units.
+- Experimental optical kerning measures median opposing contour gaps at 10-unit
+  scanlines, targets 135 units and checks filled-outline distance (25 units).
+  The initial range is -150 to +40 units; the report records manual and optical
+  values. This is not a replacement for visual review. It applies only to
+  static builds, across Latin letters and numerals. Default manual GPOS remains.
+
+Compare two separately named font files:
+
+    python tools/generate-fonts.py --static
+    python tools/generate-fonts.py --static --optical-kerning --filename ligatureluurs-optical --family "Ligatureluurs Optical"
+
+Load both in Letterproef using local font files. See data/optical-kerning.json.
