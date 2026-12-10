@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from project_paths import repo_path
-from stroke_grammar import KAPPA, stem_bays, open_shoulder, segment
+from stroke_grammar import (
+    KAPPA, stem_bays, open_shoulder, segment,
+    stem_ligature_sequences, compose_stem_sequence,
+)
 from typing import Dict, List, Tuple, Union
 
 from shapely import affinity
@@ -1000,6 +1003,20 @@ def build_stem_grammar(m: Metrics):
     }
 
 
+def build_ligature_grammar(m: Metrics):
+    """First compositional ligatures; widths follow the number of bays."""
+    f = make_lc_frame(m)
+    top, base = f.yXTop + X_TOP_INSET, f.yBase
+    left = f.cx - T.BAY / 2.0
+    result = {}
+    for sequence in stem_ligature_sequences():
+        skeleton, count = compose_stem_sequence(
+            sequence, left, top, base, f.yAsc, f.yDesc,
+            T.BAY, T.SHOULDER_ENTRY, T.SHOULDER_RUN, T.SHOULDER_DROP)
+        result[sequence] = (skeleton, f.W + (count - 1) * T.BAY)
+    return result
+
+
 def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     """Construct the alphabet from a shared bay, bowl and attachment grid.
 
@@ -1329,6 +1346,8 @@ def main() -> None:
     ap.add_argument("--out", type=repo_path, default=repo_path("sketches"))
     ap.add_argument("--stroke", type=float, default=REGULAR_STROKE)
     ap.add_argument("--resolution", type=int, default=64)
+    ap.add_argument("--no-ligatures", action="store_true",
+                    help="Skip generating new ligature SVGs (does not delete existing files).")
     ap.add_argument("--grammar-out", type=repo_path, default=None,
                     help="Optional JSON export of the lowercase stem-family centerlines.")
     args = ap.parse_args()
@@ -1372,13 +1391,22 @@ def main() -> None:
         write_svg(out / fname, w, m, g)
         count += 1
 
-    print(f"Wrote {count} SVGs to: {out}")
+    # A full build also emits sequence-named SVGs consumed by the font builder.
+    # A partial --chars run intentionally changes only the selected glyphs.
+    ligatures = build_ligature_grammar(m) if not args.no_ligatures and not args.chars else {}
+    for sequence, (skeleton, width) in ligatures.items():
+        g = pen.union(*(pen.line(path) for path in skeleton.paths()))
+        write_svg(out / codepoint_filename(sequence), width, m, g)
+
+    print(f"Wrote {count} character SVGs and {len(ligatures)} ligature SVGs to: {out}")
     if args.grammar_out is not None:
         data = {
             "version": 1, "coordinate_system": "svg-y-down", "units_per_em": 1000,
             "stroke": args.stroke,
             "glyphs": {ch: {"width": width, "chains": skeleton.record()}
                        for ch, (skeleton, width) in build_stem_grammar(m).items()},
+            "ligatures": {seq: {"width": width, "chains": skeleton.record()}
+                          for seq, (skeleton, width) in ligatures.items()},
         }
         args.grammar_out.parent.mkdir(parents=True, exist_ok=True)
         args.grammar_out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

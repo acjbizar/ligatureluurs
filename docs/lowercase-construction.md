@@ -109,3 +109,37 @@ strength relative to the manual pair, 50-unit true outline clearance,
 35-unit horizontal bounding-box clearance, -95/+55 normal correction
 limits (safety may require more loosening). The report records both
 clearances. Ordinary spacing should not look like accidental ligatures.
+
+
+## First compositional ligatures
+
+The full SVG build now includes 90 sequences in addition to the 85
+single-character sketches. The repertoire is deliberately experimental:
+
+- 36 upper-beam pairs/triples from h/m/n and 36 lower-beam pairs/triples
+  from u/w/y (9 pairs + 27 triples per family).
+- 18 mixed-orientation pairs, joining upper and lower beams on a shared
+  post. A run uses one beam and its internal posts, with the original
+  shoulder and entry curves at its outer ends.
+- h retains an ascender at the start of its bay; y retains a descender
+  at the end of its bay.
+- nn may look identical to m, and uu to w. This is intentional; the
+  source text stays intact. No substitutions involving existing
+  ligature glyph IDs are added, so longer strings are chunked into
+  supported sequences rather than recursively fused.
+
+The existing multi-codepoint SVG convention supplies the OpenType liga
+feature; longer input sequences are listed first. Toggle Ligatures
+(liga) in tools/letter-sample.html and use its Ligatures preset to
+compare. The default Regular and optional Optical build both include
+the same outlines and substitutions. Optical kerning still covers
+single-character pairs, not ligature-to-letter edges.
+
+    python tools/generate-svgs.py --grammar-out data/stroke-grammar.json
+    python tools/generate-fonts.py --static
+    python tools/test-metrics.py
+
+A partial --chars run does not regenerate ligatures; --no-ligatures
+skips writing new ligature sketches but does not delete existing ones.
+Use a fresh output directory for a build without those sketches.
+Variable-font compatibility is not a goal of this iteration.

@@ -121,3 +121,69 @@ def open_shoulder(left, top, base, entry=50.0, beam=100.0,
         turn("terminal-turn", (left + entry + beam, top),
              (left + entry + beam + run, top + drop), False),
     ),))
+
+
+# Repeated beams are a deliberate stylistic ligature, even when nn
+# resembles m. Keep the sequence identity in the font's GSUB table.
+UPPER_BEAM = {"n": 1, "h": 1, "m": 2}
+LOWER_BEAM = {"u": 1, "y": 1, "w": 2}
+
+
+def stem_ligature_sequences():
+    """First repertoire: same-direction pairs/triples and mixed pairs."""
+    from itertools import product
+    for family in (UPPER_BEAM, LOWER_BEAM):
+        for length in (2, 3):
+            for chars in product(family, repeat=length):
+                yield "".join(chars)
+    for a in UPPER_BEAM:
+        for b in LOWER_BEAM:
+            yield a + b
+            yield b + a
+
+
+def compose_stem_sequence(sequence, left, top, base, asc, desc,
+                          bay=300.0, entry=50.0, run=175.0, drop=150.0):
+    """Build continuous beams and shared posts from letter-level bay counts.
+
+    Group adjacent letters of the same orientation into a single chain.
+    At an orientation switch both paths meet on the same vertical post;
+    their overlapping segments are united by the pen. Ascenders and
+    descenders remain at the corresponding letter's boundary.
+    """
+    if not sequence or any(ch not in UPPER_BEAM and ch not in LOWER_BEAM
+                           for ch in sequence):
+        raise ValueError("Unsupported stem sequence")
+    entry = min(entry, (base - top) / 4, bay / 4)
+    chains = []
+    offset = 0
+    i = 0
+    while i < len(sequence):
+        upper = sequence[i] in UPPER_BEAM
+        family = UPPER_BEAM if upper else LOWER_BEAM
+        j = i
+        while j < len(sequence) and sequence[j] in family:
+            j += 1
+        chars = sequence[i:j]
+        count = sum(family[ch] for ch in chars)
+        x0 = left + offset * bay
+        x1 = x0 + count * bay
+        skeleton = stem_bays(x0, top, base, bay, count, entry, run, drop)
+        if not upper:
+            skeleton = skeleton.transformed(
+                lambda p: (x0 + x1 - p[0], top + base - p[1]))
+        local = 0
+        for ch in chars:
+            if ch == "h":
+                x = x0 + local * bay
+                skeleton = skeleton.extend(segment("ascender", (x, asc),
+                                                   (x, top + entry)))
+            if ch == "y":
+                x = x0 + (local + family[ch]) * bay
+                skeleton = skeleton.extend(segment("descender", (x, base - entry),
+                                                   (x, desc)))
+            local += family[ch]
+        chains.extend(skeleton.chains)
+        offset += count
+        i = j
+    return Skeleton(tuple(chains)), offset

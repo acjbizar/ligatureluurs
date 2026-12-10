@@ -859,7 +859,7 @@ def build_ttf_from_svg_dir(
     fea_lines = ["languagesystem DFLT dflt;", "languagesystem latn dflt;", ""]
     substitutions = [
         f"  sub {' '.join(comps)} by {lig};"
-        for comps, lig in ligatures
+        for comps, lig in sorted(ligatures, key=lambda item: (-len(item[0]), item[0]))
         if all(c in glyf for c in comps) and lig in glyf
     ]
     if substitutions:

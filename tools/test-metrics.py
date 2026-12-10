@@ -164,6 +164,31 @@ class InkMetricsTest(unittest.TestCase):
                 for a, b in zip(ns.points, us.points):
                     self.assertAlmostEqual(a[0] + b[0], m.LC_W)
 
+    def test_first_ligature_repertoire(self):
+        from stroke_grammar import UPPER_BEAM, LOWER_BEAM
+        m = generator.Metrics(stroke=90.0)
+        pen = generator.Mono(stroke=90.0)
+        lower = generator.build_lowercase(m, pen)
+        ligatures = generator.build_ligature_grammar(m)
+        self.assertEqual(len(ligatures), 90)
+        counts = {**UPPER_BEAM, **LOWER_BEAM}
+        for seq, (skeleton, width) in ligatures.items():
+            with self.subTest(sequence=seq):
+                shape = pen.union(*(pen.line(path) for path in skeleton.paths()))
+                self.assertTrue(shape.is_valid)
+                self.assertFalse(shape.is_empty)
+                self.assertEqual(shape.geom_type, "Polygon")
+                self.assertAlmostEqual(width, m.LC_W + (sum(counts[ch] for ch in seq) - 1) * generator.T.BAY)
+                self.assertAlmostEqual(shape.bounds[1],
+                    INK_BASELINE - (CAP_HEIGHT if "h" in seq else X_HEIGHT), delta=1)
+                self.assertAlmostEqual(shape.bounds[3], 970 if "y" in seq else INK_BASELINE, delta=1)
+        # Intentional equivalence: nn and uu may look identical to m and w.
+        for seq, single in (("nn", "m"), ("uu", "w")):
+            skeleton, width = ligatures[seq]
+            shape = pen.union(*(pen.line(path) for path in skeleton.paths()))
+            self.assertEqual(width, lower[single][1])
+            self.assertLess(shape.symmetric_difference(lower[single][0]).area, .001)
+
     def test_period_baseline(self):
         for stroke in (70.0, 90.0, 120.0):
             m = generator.Metrics(stroke=stroke)
