@@ -1,0 +1,123 @@
+"""Composable centerline grammar for the lowercase stem family.
+
+Coordinates are in the SVG design frame (positive y down). Roles and
+endpoints are retained until the round pen is applied. These are construction
+data, not a catalog of approved ligatures.
+"""
+from dataclasses import dataclass
+from math import hypot
+
+Point = tuple[float, float]
+KAPPA = 0.5522847498307936
+
+
+@dataclass(frozen=True)
+class Stroke:
+    role: str
+    points: tuple[Point, ...]
+
+    def transformed(self, transform):
+        return Stroke(self.role, tuple(transform(p) for p in self.points))
+
+    def record(self):
+        def direction(a, b):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            length = hypot(dx, dy)
+            return [dx / length, dy / length] if length else [0, 0]
+        return {
+            "role": self.role,
+            "points": self.points,
+            "start": self.points[0],
+            "end": self.points[-1],
+            "start_direction": direction(self.points[0], self.points[1]),
+            "end_direction": direction(self.points[-2], self.points[-1]),
+        }
+
+
+@dataclass(frozen=True)
+class Skeleton:
+    # Each chain is a continuous path. Separate chains may share strokes or
+    # junctions; they are united only when rendering with the pen.
+    chains: tuple[tuple[Stroke, ...], ...]
+
+    def transformed(self, transform):
+        return Skeleton(tuple(tuple(s.transformed(transform) for s in chain)
+                              for chain in self.chains))
+
+    def extend(self, *strokes):
+        return Skeleton(self.chains + tuple((s,) for s in strokes))
+
+    def paths(self):
+        for chain in self.chains:
+            points = list(chain[0].points)
+            for stroke in chain[1:]:
+                if hypot(points[-1][0] - stroke.points[0][0],
+                         points[-1][1] - stroke.points[0][1]) > 1e-6:
+                    raise ValueError("Discontinuous stroke chain")
+                points.extend(stroke.points[1:])
+            yield points
+
+    def record(self):
+        return [[stroke.record() for stroke in chain] for chain in self.chains]
+
+
+def segment(role, start, end):
+    return Stroke(role, (start, end))
+
+
+def turn(role, start, end, vertical_first, steps=90):
+    """Elliptical quarter-turn approximation, with axial tangent endpoints."""
+    x0, y0 = start
+    x1, y1 = end
+    dx, dy = x1 - x0, y1 - y0
+    if vertical_first:
+        p1, p2 = (x0, y0 + dy * KAPPA), (x1 - dx * KAPPA, y1)
+    else:
+        p1, p2 = (x0 + dx * KAPPA, y0), (x1, y1 - dy * KAPPA)
+    points = []
+    for i in range(steps):
+        t = i / (steps - 1)
+        u = 1 - t
+        points.append(tuple(u**3*a + 3*u*u*t*b + 3*u*t*t*c + t**3*d
+                            for a,b,c,d in zip(start,p1,p2,end)))
+    return Stroke(role, tuple(points))
+
+
+def stem_bays(left, top, base, bay=300.0, count=1,
+              entry=50.0, run=175.0, drop=150.0):
+    """One or more bays: straight beam across all but the final shoulder.
+
+    Keep the internal posts and horizontal beams; only soften the outside
+    entry corner. m is count=2, not two copies of n. More bays may be
+    investigated for ligatures, but readability needs separate evaluation.
+    """
+    if count < 1:
+        raise ValueError("At least one bay is required")
+    height = base - top
+    entry = min(entry, height / 4, bay / 4)
+    drop = min(drop, height * .65)
+    right = left + count * bay
+    if entry + run >= count * bay:
+        raise ValueError("Shoulder leaves no horizontal beam")
+    chain = (
+        segment("left-stem", (left, base), (left, top + entry)),
+        turn("entry-turn", (left, top + entry), (left + entry, top), True),
+        segment("beam", (left + entry, top), (right - run, top)),
+        turn("shoulder", (right - run, top), (right, top + drop), False),
+        segment("right-stem", (right, top + drop), (right, base)),
+    )
+    posts = tuple((segment("internal-stem", (left + i*bay, top),
+                          (left + i*bay, base)),) for i in range(1, count))
+    return Skeleton((chain,) + posts)
+
+
+def open_shoulder(left, top, base, entry=50.0, beam=100.0,
+                  run=100.0, drop=60.0):
+    """r: same softened entry as n, with an open rounded terminal."""
+    return Skeleton(((
+        segment("left-stem", (left, base), (left, top + entry)),
+        turn("entry-turn", (left, top + entry), (left + entry, top), True),
+        segment("beam", (left + entry, top), (left + entry + beam, top)),
+        turn("terminal-turn", (left + entry + beam, top),
+             (left + entry + beam + run, top + drop), False),
+    ),))

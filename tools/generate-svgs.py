@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
 from project_paths import repo_path
+from stroke_grammar import KAPPA, stem_bays, open_shoulder, segment
 from typing import Dict, List, Tuple, Union
 
 from shapely import affinity
@@ -75,7 +77,7 @@ class Tune:
     LC_INSET: float = 110.0
     STEM_INSET: float = 40.0
 
-    K: float = 0.62
+    K: float = KAPPA  # standard cubic approximation of a quarter ellipse
     CURVE_STEPS: int = 90
 
     ARC_STEPS: int = 240
@@ -90,6 +92,7 @@ class Tune:
     BAY: float = 300.0
     SHOULDER_RUN: float = 175.0
     SHOULDER_DROP: float = 150.0
+    SHOULDER_ENTRY: float = 50.0
     ROUND_OVERSHOOT: float = 2.0
     DOT_DIAMETER: float = 1.10
     DOT_CLEARANCE: float = 0.75
@@ -966,6 +969,37 @@ def build_digits(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 # Lowercase
 # ----------------------------
 
+def build_stem_grammar(m: Metrics):
+    """Retain the source strokes of related letters before buffering."""
+    f = make_lc_frame(m)
+    top, base = f.yXTop + X_TOP_INSET, f.yBase
+    mid = (top + base) / 2.0
+    W, cx, bay = f.W, f.cx, T.BAY
+    left, right = cx - bay / 2.0, cx + bay / 2.0
+    entry = min(T.SHOULDER_ENTRY, (base - top) / 4, bay / 4)
+
+    def bays(count):
+        return stem_bays(left, top, base, bay, count, entry,
+                         T.SHOULDER_RUN, T.SHOULDER_DROP)
+
+    def half_turn(shape, width):
+        return shape.transformed(lambda p: (width - p[0], 2 * mid - p[1]))
+
+    n = bays(1)
+    u = half_turn(n, W)
+    wide = W + bay
+    mm = bays(2)
+    return {
+        "n": (n, W),
+        "h": (n.extend(segment("ascender", (left, f.yAsc), (left, top + entry))), W),
+        "u": (u, W),
+        "y": (u.extend(segment("descender", (right, base - entry), (right, f.yDesc))), W),
+        "m": (mm, wide),
+        "w": (half_turn(mm, wide), wide),
+        "r": (open_shoulder(left, top, base, entry=entry), W),
+    }
+
+
 def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     """Construct the alphabet from a shared bay, bowl and attachment grid.
 
@@ -984,21 +1018,6 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     cross_y = top + T.CROSSBAR_DROP
     dot_r = pen.r * T.DOT_DIAMETER
     dot_y = top - pen.r - pen.stroke * T.DOT_CLEARANCE - dot_r
-
-    def shoulder_points(x0: float, x1: float) -> List[Tuple[float, float]]:
-        # The same asymmetric quarter-turn closes every rounded bay.
-        dx = min(T.SHOULDER_RUN, x1 - x0)
-        dy = min(T.SHOULDER_DROP, body_h * 0.65)
-        start = (x1 - dx, top)
-        return [(x0, top), start] + corner_h_to_v(start, dx, dy)[1:] + [(x1, base)]
-
-    def square_bay(x0: float, x1: float) -> Geom:
-        # A horizontal beam and its two posts are deliberate, not a
-        # simplified arch. This is the signature first bay of m.
-        return pen.line([(x0, base), (x0, top), (x1, top), (x1, base)])
-
-    def rounded_bay(x0: float, x1: float) -> Geom:
-        return pen.line([(x0, base)] + shoulder_points(x0, x1))
 
     glyphs: Dict[str, Tuple[Geom, float]] = {}
 
@@ -1059,29 +1078,10 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
                               4 * grid, bcX - rx * 0.8)
     glyphs["g"] = (pen.union(bowl, pen.line(g_tail)), W)
 
-    # Stems and bays. m is a square bay followed by a rounded bay.
-    # u and w are literal half-turns of n and m, respectively.
-    n = rounded_bay(left, right)
-    glyphs["n"] = (n, W)
-    glyphs["h"] = (pen.union(n, pen.vline(left, asc, top)), W)
-    u = affinity.rotate(n, 180.0, origin=(cx, mid))
-    glyphs["u"] = (u, W)
-    glyphs["y"] = (pen.union(u, pen.vline(right, base, desc)), W)
-
-    Wm = W + bay
-    middle = left + bay
-    last = middle + bay
-    m_shape = pen.union(square_bay(left, middle), rounded_bay(middle, last))
-    glyphs["m"] = (m_shape, Wm)
-    glyphs["w"] = (affinity.rotate(m_shape, 180.0, origin=(Wm / 2.0, mid)), Wm)
-
-    # r keeps the n's straight stem but has a genuinely substantial,
-    # open shoulder. Both turns use the common Bezier corner logic.
-    r_start = (left, top + 4 * grid)
-    r_rise = corner_v_to_h(r_start, 5 * grid, -4 * grid)
-    r_turn = corner_h_to_v((left + 7 * grid, top), 4 * grid, 3 * grid)
-    glyphs["r"] = (pen.union(pen.vline(left, top, base),
-                            pen.line(r_rise + r_turn)), W)
+    # Retain actual centerline chains, their roles and junctions until
+    # the final pen operation. m/w keep their signature straight beams.
+    for ch, (skeleton, width) in build_stem_grammar(m).items():
+        glyphs[ch] = (pen.union(*(pen.line(path) for path in skeleton.paths())), width)
 
     # f and t: common one-sided crossbar attachment. A compact f hook
     # uses the same rounded corners rather than a separate freeform cap.
@@ -1329,6 +1329,8 @@ def main() -> None:
     ap.add_argument("--out", type=repo_path, default=repo_path("sketches"))
     ap.add_argument("--stroke", type=float, default=REGULAR_STROKE)
     ap.add_argument("--resolution", type=int, default=64)
+    ap.add_argument("--grammar-out", type=repo_path, default=None,
+                    help="Optional JSON export of the lowercase stem-family centerlines.")
     args = ap.parse_args()
 
     if not math.isfinite(args.stroke) or not 0 < args.stroke < X_HEIGHT:
@@ -1371,6 +1373,16 @@ def main() -> None:
         count += 1
 
     print(f"Wrote {count} SVGs to: {out}")
+    if args.grammar_out is not None:
+        data = {
+            "version": 1, "coordinate_system": "svg-y-down", "units_per_em": 1000,
+            "stroke": args.stroke,
+            "glyphs": {ch: {"width": width, "chains": skeleton.record()}
+                       for ch, (skeleton, width) in build_stem_grammar(m).items()},
+        }
+        args.grammar_out.parent.mkdir(parents=True, exist_ok=True)
+        args.grammar_out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        print(f"Wrote stroke grammar: {args.grammar_out}")
 
 
 if __name__ == "__main__":

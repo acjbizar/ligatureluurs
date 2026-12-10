@@ -78,4 +78,34 @@ Compare two separately named font files:
     python tools/generate-fonts.py --static
     python tools/generate-fonts.py --static --optical-kerning --filename ligatureluurs-optical --family "Ligatureluurs Optical"
 
-Load both in Letterproef using local font files. See data/optical-kerning.json.
+Load both in tools/letter-sample.html with Compare Optical (400).
+See data/optical-kerning.json.
+
+## Soft geometry and stroke grammar
+
+The Regular reference remains a 90-unit circular pen at 750/500 ink
+heights. The goal is controlled, smooth curvature rather than rigid
+construction or handwritten modulation. The shared quarter-turn uses
+the standard cubic ellipse approximation (kappa = 0.55228475).
+
+The lowercase stem family now uses tools/stroke_grammar.py. Its continuous
+chains contain named stem, beam, entry-turn and shoulder segments, with
+endpoints and tangent directions. The 50-unit entry turn softens the
+outer corner; the 175 x 150 shoulder and 300-unit bay remain. m retains
+a long horizontal beam and its internal stem, and w remains its exact
+half-turn. h/y extend n/u. r uses an open shoulder with the same entry.
+
+To inspect the construction data:
+
+    python tools/generate-svgs.py --grammar-out data/stroke-grammar.json
+
+This covers h/m/n/r/u/w/y; it is not yet a full-alphabet grammar or a
+ligature generator. A multi-bay chain can be extended parametrically,
+but repeated letters must remain distinguishable from m/w. Future
+ligature rules must validate legibility, counters, spacing and shaping.
+
+Experimental optical kerning v2 uses a 165-unit median target, 65%
+strength relative to the manual pair, 50-unit true outline clearance,
+35-unit horizontal bounding-box clearance, -95/+55 normal correction
+limits (safety may require more loosening). The report records both
+clearances. Ordinary spacing should not look like accidental ligatures.

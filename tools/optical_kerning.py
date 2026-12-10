@@ -6,8 +6,10 @@ Preserve existing sidebearings and GSUB; adjust only GPOS/SVG kerning.
 from statistics import median
 
 
-def optical_pairs(cmap, contours, hmtx, existing, step=10, clearance=25,
-                  target=135, max_tighten=150, max_loosen=40):
+def optical_pairs(cmap, contours, hmtx, existing, step=10, clearance=50,
+                  target=165, max_tighten=95, max_loosen=55,
+                  strength=0.65, box_clearance=35):
+    from math import ceil
     from shapely.geometry import Polygon
     from shapely.affinity import translate
 
@@ -51,26 +53,28 @@ def optical_pairs(cmap, contours, hmtx, existing, step=10, clearance=25,
             gaps = [advance + pb[y][0] - pa[y][1] for y in shared]
             # Median is robust to dots and long isolated terminals.
             gap = median(gaps)
-            desired = round((target - gap) / 5) * 5
-            k = max(-max_tighten, min(max_loosen, desired))
-            # Scanlines provide a candidate, exact filled geometry rejects
-            # collisions or near-collisions between sampled rows.
-            k = max(k, int(clearance - min(gaps) + 0.999999))
-            k = min(max_loosen, k)
-            while k <= max_loosen:
-                if shapes[a].distance(translate(shapes[b], xoff=advance + k)) >= clearance:
-                    break
-                k += 5
-            if k > max_loosen:
-                # Do not silently keep an unsafe experimental correction.
-                # Preserve the unmodified advance if safe; otherwise leave
-                # the previous pair for manual inspection.
-                continue
             old = plan.get((a, b), 0)
+            desired = target - gap
+            # Blend towards optical spacing instead of forcing every
+            # pair to an identical median. Keep ordinary text apart.
+            k = round((old + strength * (desired - old)) / 5) * 5
+            k = max(-max_tighten, min(max_loosen, k))
+            # Bounding boxes may approach, but not overlap. This protects
+            # the rhythm of diagonals, numerals and projecting terminals.
+            box_gap = advance + shapes[b].bounds[0] - shapes[a].bounds[2]
+            floor = max(clearance - min(gaps), box_clearance - box_gap)
+            k = max(k, ceil(floor / 5) * 5)
+            # Safety can override the normal loosening limit, never the
+            # clearance requirement. A distance check covers between rows.
+            while shapes[a].distance(translate(shapes[b], xoff=advance + k)) < clearance:
+                k += 5
             if abs(k) < 5:
                 k = 0
             plan[(a, b)] = k
             report.append({"left": a, "right": b, "manual": old,
                            "optical": k, "median_gap": round(gap, 2),
-                           "median_after": round(gap + k, 2)})
+                           "median_after": round(gap + k, 2),
+                           "box_gap_after": round(box_gap + k, 2),
+                           "clearance_after": round(shapes[a].distance(
+                               translate(shapes[b], xoff=advance + k)), 2)})
     return [(a, b, k) for (a, b), k in sorted(plan.items()) if k], report

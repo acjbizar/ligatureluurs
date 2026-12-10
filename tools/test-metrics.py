@@ -139,8 +139,30 @@ class InkMetricsTest(unittest.TestCase):
         pairs, report = optical_pairs({65: "A", 66: "B"},
                                      {"A": [a], "B": [b]},
                                      {"A": (300, 0), "B": (300, 0)}, [])
-        self.assertIn(("A", "B", -65), pairs)
+        self.assertIn(("A", "B", -25), pairs)
         self.assertEqual(len(report), 4)
+        self.assertTrue(all(pair["clearance_after"] >= 50 for pair in report))
+        self.assertTrue(all(pair["box_gap_after"] >= 35 for pair in report))
+
+    def test_stroke_grammar(self):
+        from stroke_grammar import stem_bays
+        m = generator.Metrics(stroke=90.0)
+        shapes = generator.build_stem_grammar(m)
+        for ch, (skeleton, width) in shapes.items():
+            self.assertTrue(all(len(p) >= 2 for p in skeleton.paths()), ch)
+            self.assertTrue(skeleton.record(), ch)
+        for count in (1, 2, 3, 4):
+            skeleton = stem_bays(150, 325, 735, count=count)
+            self.assertEqual(len(skeleton.chains), count)
+            self.assertEqual(skeleton.chains[0][2].role, "beam")
+            beam = skeleton.chains[0][2].points
+            self.assertAlmostEqual(beam[-1][0] - beam[0][0], count*300 - 225)
+        n = shapes["n"][0]
+        u = shapes["u"][0]
+        for nc, uc in zip(n.chains, u.chains):
+            for ns, us in zip(nc, uc):
+                for a, b in zip(ns.points, us.points):
+                    self.assertAlmostEqual(a[0] + b[0], m.LC_W)
 
     def test_period_baseline(self):
         for stroke in (70.0, 90.0, 120.0):
