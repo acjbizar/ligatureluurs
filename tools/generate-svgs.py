@@ -11,6 +11,10 @@ from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, MultiPolygon
 from shapely.ops import unary_union
 
+from ligatureluurs_metrics import (
+    SVG_HEIGHT, INK_BASELINE, CAP_HEIGHT, X_HEIGHT, REGULAR_STROKE, X_TOP_INSET,
+)
+
 Geom = Union[Polygon, MultiPolygon]
 
 
@@ -20,14 +24,26 @@ Geom = Union[Polygon, MultiPolygon]
 
 @dataclass(frozen=True)
 class Metrics:
-    H: int = 1000
-    BASE: float = 780.0
-    CAP_TOP: float = 40.0
+    H: int = SVG_HEIGHT
+    stroke: float = REGULAR_STROKE
 
     CAP_W: float = 700.0
     LC_W: float = 600.0
 
-    XH: float = 440.0  # baseline -> xheight distance
+    # Centerline frame inset by the actual pen radius at every weight.
+    # This leaves the ink baseline and reference H/x heights unchanged.
+    @property
+    def BASE(self) -> float:
+        return INK_BASELINE - self.stroke / 2.0
+
+    @property
+    def CAP_TOP(self) -> float:
+        return INK_BASELINE - CAP_HEIGHT + self.stroke / 2.0
+
+    @property
+    def XH(self) -> float:
+        # Most lowercase stems start X_TOP_INSET below the optical frame.
+        return X_HEIGHT - self.stroke + X_TOP_INSET
 
     @property
     def CAP_MID(self) -> float:
@@ -47,7 +63,7 @@ class Metrics:
 
     @property
     def DESC_END(self) -> float:
-        return float(self.H - 30)
+        return float(self.H - 30) - self.stroke / 2.0
 
 
 @dataclass(frozen=True)
@@ -521,9 +537,9 @@ def build_uppercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 
     glyphs: Dict[str, Tuple[Geom, float]] = {}
 
-    yArch = 260.0
     rArch = (xR - xL) / 2.0
-    yBar = 450.0
+    yArch = yTop + rArch
+    yBar = yMid + 40.0
     glyphs["A"] = (pen.union(
         pen.vline(xL, yBase, yArch),
         pen.arc(cx, yArch, rArch, 180.0, 360.0, steps=180),
@@ -677,7 +693,7 @@ def build_uppercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
         pen.vline(cx, yTop, yBase)
     ), W)
 
-    u_end = 560.0
+    u_end = yBase - (xR - xL) / 2.0
     glyphs["U"] = (pen.union(
         pen.vline(xL, yTop, u_end),
         pen.arc(cx, u_end, (xR - xL) / 2.0, 0.0, 180.0, steps=180),
@@ -1042,6 +1058,14 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
         seg3[1:] +
         bar_out
     )
+    # The hand-tuned a was drawn with absolute coordinates. Fit its
+    # centerline to the new body frame before buffering, preserving the
+    # continuous curve and the constant round stroke.
+    a_min = min(y for _, y in a_pts)
+    a_max = max(y for _, y in a_pts)
+    a_top = yXTop + X_TOP_INSET
+    a_pts = [(x, a_top + (y - a_min) * (yBase - a_top) / (a_max - a_min))
+             for x, y in a_pts]
     glyphs["a"] = (pen.line(a_pts), W)
 
     b_stem_x = xL + T.STEM_INSET
@@ -1093,8 +1117,8 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 
     f_bot = yBase - 10.0
 
-    y_oval_top = 50.0
-    y_join = 160.0
+    y_oval_top = yAsc + 10.0
+    y_join = yAsc + 120.0
     x_left = fx
     x_right = 560.0
     x_mid = (x_left + x_right) * 0.5
@@ -1116,7 +1140,7 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     pts += seg1[1:] + seg2[1:]
     f_stem_and_hook = pen.line(pts)
 
-    f_cross_y = 435.0
+    f_cross_y = yXTop + 95.0
     f_cross = pen.hline(fx, 430.0, f_cross_y)
 
     glyphs["f"] = (pen.union(f_stem_and_hook, f_cross), Wf)
@@ -1318,8 +1342,8 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 
     x1 = xL + 55.0
     x2 = xR - 55.0
-    x_top = yXTop + 30.0
-    x_bot = yBase - 10.0
+    x_top = yXTop + X_TOP_INSET
+    x_bot = yBase
     glyphs["x"] = (pen.union(
         pen.line([(x1, x_top), (x2, x_bot)]),
         pen.line([(x2, x_top), (x1, x_bot)])
@@ -1351,8 +1375,8 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 
     glyphs["y"] = (pen.union(left_and_bar, right_stem), W)
 
-    z_top = yXTop + 30.0
-    z_bot = yBase - 10.0
+    z_top = yXTop + X_TOP_INSET
+    z_bot = yBase
     glyphs["z"] = (pen.union(
         pen.hline(xL + T.STEM_INSET, xR - T.STEM_INSET, z_top),
         pen.line([(xR - T.STEM_INSET, z_top), (xL + T.STEM_INSET, z_bot)]),
@@ -1380,7 +1404,7 @@ def build_punctuation(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 
     dot_r = pen.r * 0.92
 
-    period_y = yBase - dot_r
+    period_y = INK_BASELINE - dot_r
     upper_dot_y = yXTop + 135.0
 
     W_SPACE = 320.0
@@ -1570,11 +1594,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--chars", type=str, default="", help="Generate only these characters (e.g. --chars n or --chars aen012)")
     ap.add_argument("--out", type=Path, default=Path("sketches"))
-    ap.add_argument("--stroke", type=float, default=90.0)
+    ap.add_argument("--stroke", type=float, default=REGULAR_STROKE)
     ap.add_argument("--resolution", type=int, default=64)
     args = ap.parse_args()
 
-    m = Metrics()
+    if not math.isfinite(args.stroke) or not 0 < args.stroke < X_HEIGHT:
+        ap.error("stroke must be positive and smaller than the x-height")
+    m = Metrics(stroke=args.stroke)
     pen = Mono(stroke=args.stroke, resolution=args.resolution)
 
     upper = build_uppercase(m, pen)

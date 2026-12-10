@@ -58,6 +58,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from ligatureluurs_metrics import UPM, SVG_HEIGHT, INK_BASELINE, CAP_HEIGHT, X_HEIGHT, REGULAR_STROKE
+
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
@@ -71,11 +73,12 @@ from fontTools.varLib import build as var_build
 # -----------------------------
 @dataclass(frozen=True)
 class Metrics:
-    UPM: int = 1000
-    H: int = 1000
-    BASE: float = 780.0
-    CAP_TOP: float = 40.0
-    XH: float = 440.0  # baseline -> xheight
+    # These are outer ink targets, not the stroke centerline frame.
+    UPM: int = UPM
+    H: int = SVG_HEIGHT
+    BASE: float = INK_BASELINE
+    CAP_TOP: float = INK_BASELINE - CAP_HEIGHT
+    XH: float = X_HEIGHT
 
     @property
     def X_TOP(self) -> float:
@@ -520,6 +523,7 @@ def build_ttf_from_svg_dir(
     ligatures: List[Tuple[List[str], str]] = []
 
     contour_counts: Dict[str, int] = {}
+    glyph_bounds: Dict[str, Tuple[int, int, int, int]] = {}
 
     global_xmin = 0
     global_ymin = 0
@@ -694,6 +698,7 @@ def build_ttf_from_svg_dir(
         # Use the planned advance width (locked across masters for VF stability).
         # Set LSB to bbox xMin (sensible metrics).
         xMin, yMin, xMax, yMax = bbox
+        glyph_bounds[gname] = bbox
         hmtx[gname] = (int(adv_w), int(xMin))
         widths_for_avg.append(int(adv_w))
 
@@ -746,11 +751,19 @@ def build_ttf_from_svg_dir(
     # IMPORTANT: cmap before OS/2
     fb.setupCharacterMap(cmap)
 
-    xheight = int(round(M.XH))
-    capheight = int(round(M.BASE - M.CAP_TOP))
+    # Read the actual top of x/H from the final integer contours. This
+    # also keeps metadata truthful for legacy static SVGs and --baseline
+    # overrides. Use nominal targets only when a probe is absent.
+    def probe_height(char: str, nominal: float) -> int:
+        bounds = glyph_bounds.get(cmap.get(ord(char), ""))
+        return max(0, bounds[3]) if bounds is not None else int(round(nominal))
+
+    xheight = probe_height("x", M.XH)
+    capheight = probe_height("H", M.BASE - M.CAP_TOP)
     avg_w = mean_int(widths_for_avg) if widths_for_avg else int(M.UPM * 0.5)
 
     fb.setupOS2(
+        version=4,
         sTypoAscender=asc,
         sTypoDescender=desc,
         sTypoLineGap=int(linegap),
@@ -1029,7 +1042,7 @@ def main() -> None:
     ap.add_argument("--resolution", type=int, default=64, help="Pass through to glyph generator.")
 
     # 3 masters: thin / regular / bold
-    ap.add_argument("--strokes", nargs=3, type=float, default=[70.0, 90.0, 120.0],
+    ap.add_argument("--strokes", nargs=3, type=float, default=[70.0, REGULAR_STROKE, 120.0],
                     metavar=("THIN", "REG", "BOLD"),
                     help="Stroke widths for the 3 masters.")
     ap.add_argument("--weights", nargs=3, type=int, default=[200, 400, 900],
