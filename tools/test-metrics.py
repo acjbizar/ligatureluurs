@@ -44,6 +44,27 @@ class InkMetricsTest(unittest.TestCase):
                 self.assertAlmostEqual(INK_BASELINE - top, X_HEIGHT, delta=4)
                 self.assertAlmostEqual(bottom, INK_BASELINE, delta=4)
 
+    def test_regular_lowercase_system(self):
+        m = generator.Metrics(stroke=90.0)
+        pen = generator.Mono(stroke=90.0)
+        lower = generator.build_lowercase(m, pen)
+        for ch in "ceghimnorstuvwxyz":
+            g, _ = lower[ch]
+            self.assertTrue(g.is_valid, ch)
+            self.assertFalse(g.is_empty, ch)
+        # Shared stem/shoulder geometry retains the reference body.
+        for ch in "mnuvwxz":
+            _, top, _, bottom = lower[ch][0].bounds
+            self.assertAlmostEqual(INK_BASELINE - top, X_HEIGHT, delta=1, msg=ch)
+            self.assertAlmostEqual(bottom, INK_BASELINE, delta=1, msg=ch)
+        # Descenders now share the same nominal bottom.
+        for ch in "gpqyj":
+            self.assertAlmostEqual(lower[ch][0].bounds[3], 970, delta=1, msg=ch)
+        # Dotted i has exactly two separate components.
+        self.assertEqual(len(lower["i"][0].geoms), 2)
+        # The g bowl remains open internally (one counter).
+        self.assertEqual(len(lower["g"][0].interiors), 1)
+
     def test_period_baseline(self):
         for stroke in (70.0, 90.0, 120.0):
             m = generator.Metrics(stroke=stroke)

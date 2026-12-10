@@ -478,6 +478,30 @@ def mean_int(xs: Iterable[int]) -> int:
     return int(round(sum(xs) / max(1, len(xs))))
 
 
+def optical_sidebearings(cps: List[int], left: int, right: int) -> Tuple[int, int]:
+    """Starting optical spacing by exposed edge shape, not individual pairs.
+
+    CLI pads remain the reference for vertical stems. Leave multi-character
+    ligatures untouched until their attachment geometry is designed.
+    """
+    if len(cps) != 1:
+        return left, right
+    ch = chr(cps[0])
+    round_left = "cdegosq"
+    round_right = "bcegop s".replace(" ", "")
+    diagonal = "vwxy"
+    if ch in round_left:
+        left -= 10
+    if ch in round_right:
+        right -= 10
+    if ch in diagonal:
+        left -= 15
+        right -= 15
+    if ch in "ftr":
+        right -= 25
+    return max(0, left), max(0, right)
+
+
 def build_ttf_from_svg_dir(
     svg_dir: Path,
     family: str,
@@ -638,14 +662,12 @@ def build_ttf_from_svg_dir(
             xMin0, _yMin0, xMax0, _yMax0 = bbox_from_contours(contours_fc)
             ink_w = max(0, xMax0 - xMin0)
 
-            # shift so the leftmost ink starts near x = (some stable left padding)
-            shift_x = -xMin0 + int(lsb_pad)
-
-            # advance = ink width + pads (NOT the viewBox width)
-            adv_w = int(ink_w + int(lsb_pad) + int(rsb_pad))
-
-            # Avoid absurdly small advances for super-narrow glyphs
-            adv_w = max(adv_w, 220)
+            left, right = optical_sidebearings(cps, int(lsb_pad), int(rsb_pad))
+            # Distribute any minimum-width surplus evenly instead of
+            # leaving a narrow letter such as i with a larger right gap.
+            adv_w = max(ink_w + left + right, 220)
+            extra = adv_w - (ink_w + left + right)
+            shift_x = -xMin0 + left + extra // 2
 
             if collect_spacing_plan_out is not None:
                 collect_spacing_plan_out[gname] = (int(shift_x), int(adv_w))

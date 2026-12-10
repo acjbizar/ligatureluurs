@@ -85,7 +85,13 @@ class Tune:
     DIGIT_OPTICAL: float = 0.96
     SAFE_MARGIN: float = 20.0
 
-    DOT_GAP: float = 160.0
+    # Lowercase construction ratios (relative to body or stroke).
+    SHOULDER_RUN: float = 0.55
+    SHOULDER_DROP: float = 0.38
+    ROUND_OVERSHOOT: float = 2.0
+    DOT_DIAMETER: float = 1.10
+    DOT_CLEARANCE: float = 0.75
+    CROSSBAR_DROP: float = 0.11
 
 
 T = Tune()
@@ -486,9 +492,12 @@ def make_lc_frame(m: Metrics) -> LCFrame:
     yDesc = m.DESC_END
 
     bowl_rx = (xR - xL) * 0.42
-    bowl_ry = (yBase - yXTop) * 0.48
+    # The round family shares the same body frame and a slight optical
+    # overshoot, symmetric about the center of the lowercase ink body.
+    body_top = yXTop + X_TOP_INSET
+    bowl_ry = (yBase - body_top) / 2.0 + T.ROUND_OVERSHOOT
     bowl_cx = cx
-    bowl_cy = yMid + 10.0
+    bowl_cy = (body_top + yBase) / 2.0
 
     return LCFrame(W, xL, xR, cx, yBase, yXTop, yMid, yAsc, yDesc, bowl_rx, bowl_ry, bowl_cx, bowl_cy)
 
@@ -1013,8 +1022,20 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     yBase, yXTop, yMid, yAsc, yDesc = f.yBase, f.yXTop, f.yMid, f.yAsc, f.yDesc
     rx, ry, bcX, bcY = f.bowl_rx, f.bowl_ry, f.bowl_cx, f.bowl_cy
 
-    dot_r = pen.r * 0.95
-    dot_y = yXTop - T.DOT_GAP
+    body_top = yXTop + X_TOP_INSET
+    body_h = yBase - body_top
+    desc_len = yDesc - yBase
+    cross_y = body_top + body_h * T.CROSSBAR_DROP
+    dot_r = pen.r * T.DOT_DIAMETER
+    dot_y = body_top - pen.r - pen.stroke * T.DOT_CLEARANCE - dot_r
+
+    def shoulder_points(left: float, right: float, top: float) -> List[Tuple[float, float]]:
+        # Shared horizontal-to-vertical shoulder for h, n and the final
+        # bay of m. The rounded bottom of u is its 180-degree counterpart.
+        dx = (right - left) * T.SHOULDER_RUN
+        dy = body_h * T.SHOULDER_DROP
+        start = (right - dx, top)
+        return [(left, top), start] + corner_h_to_v(start, dx, dy)[1:] + [(right, yBase)]
 
     glyphs: Dict[str, Tuple[Geom, float]] = {}
 
@@ -1090,34 +1111,21 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
         bowl_rx=d_rx, overlap=10.0,
     ), W)
 
-    # e ----------------------------------------------------------------
-    # Slightly larger and fuller, with a firmer crossbar and less weak aperture.
-    e_cx, e_cy = bcX + 4.0, bcY
-    e_rx, e_ry = rx * 1.08, ry * 1.04
-    e_bar_y = yXTop + 168.0
-
-    s = (e_bar_y - e_cy) / e_ry
-    s = clamp(s, -1.0, 1.0)
-    a_start = math.degrees(math.asin(s)) % 360.0
-    a_end = 60.0
-
-    bar_end = ellipse_point(e_cx, e_cy, e_rx, e_ry, a_start)
-    bar_start = (e_cx - e_rx * 0.67, e_bar_y)
-
+    # e: use the same ellipse as c/o/g. A slightly raised crossbar and
+    # a shorter lower terminal leave a generous, reproducible aperture.
+    e_bar_y = bcY - ry * 0.12
+    a_start = math.degrees(math.asin((e_bar_y - bcY) / ry)) % 360.0
+    bar_end = ellipse_point(bcX, bcY, rx, ry, a_start)
+    bar_start = (bcX - (bar_end[0] - bcX), e_bar_y)
     arc_pts = ellipse_arc_points(
-        e_cx, e_cy, e_rx, e_ry,
-        a_start, a_end,
-        clockwise=True,
-        steps=220
+        bcX, bcY, rx, ry, a_start, 78.0, clockwise=True, steps=260
     )
-
-    e_pts = [bar_start, bar_end] + arc_pts[1:]
-    glyphs["e"] = (pen.line(e_pts), W)
+    glyphs["e"] = (pen.line([bar_start, bar_end] + arc_pts[1:]), W)
 
     Wf = W + 50.0
     fx = 260.0
 
-    f_bot = yBase - 10.0
+    f_bot = yBase
 
     y_oval_top = yAsc + 10.0
     y_join = yAsc + 120.0
@@ -1142,47 +1150,31 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     pts += seg1[1:] + seg2[1:]
     f_stem_and_hook = pen.line(pts)
 
-    f_cross_y = yXTop + 95.0
+    f_cross_y = cross_y
     f_cross = pen.hline(fx, 430.0, f_cross_y)
 
     glyphs["f"] = (pen.union(f_stem_and_hook, f_cross), Wf)
 
-    g_cx, g_cy = bcX - 20.0, bcY - 10.0
-    g_rx, g_ry = rx * 0.88, ry * 0.88
-    g_bowl = pen.ellipse_stroke(g_cx, g_cy, g_rx, g_ry)
-    g_stem_x = g_cx + g_rx * 0.98
-    g_stem_y0 = g_cy + g_ry * 0.20
-    g_stem_y1 = yDesc - 70.0
-    g_stem = pen.vline(g_stem_x, g_stem_y0, g_stem_y1)
-    g_hook = pen.arc(g_stem_x - 120.0, g_stem_y1, 120.0, 0.0, 180.0, steps=180)
+    # g: the o bowl, with a tangential right-hand stem and a compact
+    # semicircular hook. Share the descender line with p/q/y.
+    g_bowl = pen.ellipse_stroke(bcX, bcY, rx, ry)
+    g_stem_x = bcX + rx
+    g_hook_r = min(rx * 0.65, desc_len * 0.48)
+    g_hook_y = yDesc - g_hook_r
+    g_stem = pen.vline(g_stem_x, bcY, g_hook_y)
+    g_hook = pen.arc(g_stem_x - g_hook_r, g_hook_y, g_hook_r,
+                     0.0, 180.0, steps=180)
     glyphs["g"] = (pen.union(g_bowl, g_stem, g_hook), W)
 
     hxL = xL + T.STEM_INSET
     hxR = xR - T.STEM_INSET
-    h_top_y = yXTop + 20.0
-
     h_left = pen.vline(hxL, yAsc, yBase)
-
-    curve_dx = (hxR - hxL) * 0.40
-    curve_dy = (yBase - h_top_y) * 0.28
-
-    curve_dx = min(curve_dx, (hxR - hxL) - pen.r * 0.25)
-    curve_dy = min(curve_dy, (yBase - h_top_y) - pen.r * 0.25)
-
-    p0 = (hxR - curve_dx, h_top_y)
-    bend = corner_h_to_v(p0, dx=curve_dx, dy=curve_dy, k=T.K, steps=90)
-
-    h_pts: List[Tuple[float, float]] = []
-    h_pts += [(hxL, h_top_y), p0]
-    h_pts += bend[1:]
-    h_pts += [(hxR, yBase)]
-    h_shoulder = pen.line(h_pts)
-
+    h_shoulder = pen.line(shoulder_points(hxL, hxR, body_top))
     glyphs["h"] = (pen.union(h_left, h_shoulder), W)
 
     ix = cx
-    glyphs["i"] = (pen.union(pen.vline(ix, yXTop + 20.0, yBase), pen.dot(ix, dot_y, dot_r)), W)
-    glyphs["j"] = (pen.union(pen.vline(ix, yXTop + 20.0, yDesc - 10.0), pen.dot(ix, dot_y, dot_r)), W)
+    glyphs["i"] = (pen.union(pen.vline(ix, body_top, yBase), pen.dot(ix, dot_y, dot_r)), W)
+    glyphs["j"] = (pen.union(pen.vline(ix, body_top, yDesc), pen.dot(ix, dot_y, dot_r)), W)
 
     kx = xL + T.STEM_INSET
     ky_mid = (yXTop + yBase) / 2.0
@@ -1202,42 +1194,21 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     m_x1 = xLm + T.STEM_INSET
     m_x2 = m_x1 + n_aperture
     m_x3 = m_x2 + n_aperture
-    m_top = yXTop + 20.0
-
-    curve_dx = n_aperture * 0.55
-    curve_dy = (yBase - m_top) * 0.38
-
-    curve_dx = min(curve_dx, (m_x3 - m_x2) - pen.r * 0.25)
-
-    p0 = (m_x3 - curve_dx, m_top)
-    shoulder = corner_h_to_v(p0, dx=curve_dx, dy=curve_dy, k=T.K, steps=90)
-
-    m_pts: List[Tuple[float, float]] = []
-    m_pts += [(m_x1, yBase), (m_x1, m_top)]
-    m_pts += [(m_x2, m_top), (m_x2, yBase), (m_x2, m_top)]
-    m_pts += [p0]
-    m_pts += shoulder[1:]
-    m_pts += [(m_x3, yBase)]
-
+    # Preserve the characteristic square first bay of m, then use
+    # exactly the same shoulder as h and n for the final bay.
+    m_pts = [(m_x1, yBase), (m_x1, body_top),
+             (m_x2, body_top), (m_x2, yBase), (m_x2, body_top)]
+    m_pts += shoulder_points(m_x2, m_x3, body_top)[1:]
     glyphs["m"] = (pen.line(m_pts), Wm)
 
     n_x1 = xL + T.STEM_INSET
     n_x2 = xR - T.STEM_INSET
-    n_top = yXTop + 20.0
-
-    curve_dx = 170.0
-    curve_dy = 160.0
-
-    p0 = (n_x2 - curve_dx, n_top)
-    shoulder = corner_h_to_v(p0, dx=curve_dx, dy=curve_dy, k=T.K, steps=90)
-
-    n_pts = [(n_x1, yBase), (n_x1, n_top), p0] + shoulder[1:] + [(n_x2, yBase)]
+    n_pts = [(n_x1, yBase)] + shoulder_points(n_x1, n_x2, body_top)
     glyphs["n"] = (pen.line(n_pts), W)
 
     glyphs["o"] = (pen.ellipse_stroke(bcX, bcY, rx, ry), W)
 
-    desc_len = (yXTop - yAsc)
-    pq_stem_bot = yBase + desc_len
+    pq_stem_bot = yDesc
 
     p_stem_x = xL + T.STEM_INSET
     p_top = yXTop + 15.0
@@ -1259,46 +1230,47 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
         bowl_rx=q_rx, overlap=10.0,
     ), W)
 
+    # r uses the same stem, shoulder height and Bezier corner logic
+    # as n, with an open, shorter shoulder and a rounded terminal.
     rx_stem = xL + T.STEM_INSET
-    r_stem_top = yXTop + 20.0
-    r_start_y = r_stem_top + 120.0
-
-    run = 280.0
-    p0 = (rx_stem, r_start_y)
-    p3 = (rx_stem + run, r_start_y - 30.0)
-
-    c1 = (rx_stem + run * 0.34, r_start_y - 120.0)
-    c2 = (rx_stem + run * 0.66, r_start_y - 130.0)
-
-    r_pts = [(rx_stem, yBase), (rx_stem, r_stem_top), p0] + cubic_points(p0, c1, c2, p3, steps=90)[1:]
+    run = n_aperture * 0.80
+    rise = body_h * 0.28
+    r_start = (rx_stem, body_top + rise)
+    first = corner_v_to_h(r_start, run * 0.55, -rise)
+    second = corner_h_to_v(first[-1], run * 0.45, body_h * 0.14)
+    r_pts = [(rx_stem, yBase), (rx_stem, body_top), r_start]
+    r_pts += first[1:] + second[1:]
     glyphs["r"] = (pen.line(r_pts), W)
 
-    s_xL = xL + 18.0
-    s_xR = xR - 18.0
-    s_y0 = yXTop + 10.0
-    s_y3 = yBase - 10.0
-    s_pts = s_from_spec(S_LC_SPEC, s_xL, s_xR, s_y0, s_y3, steps=84)
+    # Keep the organic S skeleton, but fit it to the common body with
+    # the same optical overshoot and a width tied to the round family.
+    s_half = rx * 0.95
+    s_pts = s_from_spec(S_LC_SPEC, cx - s_half, cx + s_half,
+                        body_top, yBase, steps=84)
+    s_min = min(y for _, y in s_pts)
+    s_max = max(y for _, y in s_pts)
+    s_top, s_bottom = body_top - T.ROUND_OVERSHOOT, yBase + T.ROUND_OVERSHOOT
+    s_pts = [(x, s_top + (y - s_min) * (s_bottom - s_top) / (s_max - s_min))
+             for x, y in s_pts]
     glyphs["s"] = (pen.line(s_pts), W)
 
+    # A shorter ascender and right-only crossbar preserve t's identity,
+    # while the crossbar shares its vertical position with f.
     tx = cx + 85.0
-    t_top = yAsc + 10.0
-    t_bot = yBase - 10.0
-    t_cross_y = yXTop + 60.0
-    t_left = tx
-    t_right = tx + 220.0
-
+    t_top = yAsc + (body_top - yAsc) * 0.24
+    t_right = tx + n_aperture * 0.55
     glyphs["t"] = (pen.union(
-        pen.vline(tx, t_top, t_bot),
-        pen.hline(t_left, t_right, t_cross_y),
+        pen.vline(tx, t_top, yBase),
+        pen.hline(tx, t_right, cross_y),
     ), W)
 
     ux1 = xL + 50.0
     ux2 = xR - 50.0
-    u_top = yXTop + 20.0
-    u_bot = yBase - 10.0
+    u_top = body_top
+    u_bot = yBase
 
-    curve_dx = (ux2 - ux1) * 0.32
-    curve_dy = (u_bot - u_top) * 0.34
+    curve_dx = (ux2 - ux1) * T.SHOULDER_RUN
+    curve_dy = body_h * T.SHOULDER_DROP
 
     curve_dx = min(curve_dx, (ux2 - ux1) - pen.r * 0.25)
     curve_dy = min(curve_dy, (u_bot - u_top) - pen.r * 0.25)
@@ -1312,7 +1284,8 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     u_pts += [(ux2, u_bot), (ux2, u_top)]
     glyphs["u"] = (pen.line(u_pts), W)
 
-    glyphs["v"] = (pen.line([(xL + 60.0, yXTop + 20.0), (cx, yBase), (xR - 60.0, yXTop + 20.0)]), W)
+    # Match the stem-family span instead of squeezing the diagonal v.
+    glyphs["v"] = (pen.line([(hxL, body_top), (cx, yBase), (hxR, body_top)]), W)
 
     Ww = W + n_aperture
     xLw, xRw = T.LC_INSET, Ww - T.LC_INSET
@@ -1320,11 +1293,11 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     wx1 = xLw + T.STEM_INSET
     wx2 = wx1 + n_aperture
     wx3 = wx2 + n_aperture
-    w_top = yXTop + 20.0
-    w_bot = yBase - 10.0
+    w_top = body_top
+    w_bot = yBase
 
-    curve_dx = n_aperture * 0.55
-    curve_dy = (w_bot - w_top) * 0.38
+    curve_dx = n_aperture * T.SHOULDER_RUN
+    curve_dy = body_h * T.SHOULDER_DROP
 
     curve_dx = min(curve_dx, (wx2 - wx1) - pen.r * 0.25)
     curve_dy = min(curve_dy, (w_bot - w_top) - pen.r * 0.25)
@@ -1353,13 +1326,13 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
 
     yx1 = xL + 50.0
     yx2 = xR - 50.0
-    y_top = yXTop + 20.0
-    y_bot = yBase - 10.0
+    y_top = body_top
+    y_bot = yBase
 
-    y_desc_bot = yBase + desc_len
+    y_desc_bot = yDesc
 
-    curve_dx = (yx2 - yx1) * 0.32
-    curve_dy = (y_bot - y_top) * 0.34
+    curve_dx = (yx2 - yx1) * T.SHOULDER_RUN
+    curve_dy = body_h * T.SHOULDER_DROP
 
     curve_dx = min(curve_dx, (yx2 - yx1) - pen.r * 0.25)
     curve_dy = min(curve_dy, (y_bot - y_top) - pen.r * 0.25)
