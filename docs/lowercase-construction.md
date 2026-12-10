@@ -20,19 +20,25 @@ nominal descender remains 190 units. The principal horizontal grid is
   exact half-turn of n; y extends the right stem of u.
 - **Bowls:** b/d/p/q share a D-like body and a short horizontal beam,
   with the mirrored body and appropriate ascender/descender extension.
-  c/e/g/o share a separate elliptical primitive. The g hook is a
-  shallow half-ellipse with the same descender limit as p/q/y.
+  c/e/g/o use a separate elliptical primitive, with an optically wider
+  e and a raised crossbar. The g tail turns into a horizontal beam at
+  the same descender limit as p/q/y.
 - **a:** a full-width open top hook and closed lower bowl meet the
   right stem; a short straight beam remains at the top.
 - **Crossbars:** f and t have the same right-facing crossbar height
   and length, with the f hook using the shared Bezier corner helper.
 - **r:** open shoulder constructed with those same corner primitives.
-- **s:** a bespoke serpentine skeleton with continuous join tangents,
-  fitted to the common body with optical overshoot.
+- **s:** two opposing elliptical turns connected by horizontal beams,
+  with tangent joins and the common optical overshoot.
+- **Numerals:** 2 uses an analytic tangent from its upper ellipse to
+  its diagonal and horizontal foot. 3 uses two right-facing elliptical
+  bowls and tangent corner terminals.
 - **Diagonals:** v/x/k/z use grid-based endpoints.
 - **Spacing:** classify the actual edge geometry; w and y are stems,
-  not diagonals. Pair kerning and large-scale ligature generation
-  remain separate later design steps.
+  not diagonals. Right-facing f/t terminals kern before round-entry
+  letters by 40 units (45 before s); implemented in GPOS and legacy
+  SVG hkern. Pair values remain a starting point for Regular; large-scale
+  ligature generation is deferred.
 
 The shared bay, beam and attachment coordinates are intended to make
 future ligatures composable at the centerline level, rather than by

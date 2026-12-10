@@ -801,125 +801,42 @@ def build_digits(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     one_base = pen.hline(x1 - base_half, x1 + base_half, y1_bot)
     glyphs["1"] = (pen.union(one_flag, one_stem, one_base), W)
 
-# 2 ----------------------------------------------------------------
-    TWO_WIDEN = 0.20
-    pad2 = wD * TWO_WIDEN
-
-    xL2 = max(pen.r + 2.0, xD_left - pad2)
-    xR2 = min(W - pen.r - 2.0, xD_right + pad2)
-
-    def X(frac: float) -> float:
-        return xL2 + (xR2 - xL2) * frac
-
-    def Y(t: float) -> float:
-        return yD_top + hD * t
-
-    p0  = (X(175 / 700), Y((245 - 40) / 740))
-    c01 = (X(235 / 700), Y((135 - 40) / 740))
-    c02 = (X(430 / 700), Y((120 - 40) / 740))
-    p1  = (X(515 / 700), Y((210 - 40) / 740))
-
-    c11 = (X(575 / 700), Y((280 - 40) / 740))
-    c12 = (X(535 / 700), Y((385 - 40) / 740))
-    p2  = (X(435 / 700), Y((455 - 40) / 740))
-
-    c21 = (X(355 / 700), Y((510 - 40) / 740))
-    c22 = (X(295 / 700), Y((540 - 40) / 740))
-    p3  = (X(235 / 700), Y((600 - 40) / 740))
-
-    p4  = (X(120 / 700), yD_bot)
-    p5  = (X(560 / 700), yD_bot)
-
-    shape_pts = [p0, c01, c02, p1, c11, c12, p2, c21, c22, p3]
-    y_min = min(y for _, y in shape_pts)
-    target_top = yD_top + pen.r * 0.04
-
-    s = (yD_bot - target_top) / (yD_bot - y_min)
-    s = max(1.0, min(s, 1.48))
-
-    def SY(pt):
-        x, y = pt
-        return (x, yD_bot - (yD_bot - y) * s)
-
-    p0, c01, c02, p1, c11, c12, p2, c21, c22, p3 = map(
-        SY, [p0, c01, c02, p1, c11, c12, p2, c21, c22, p3]
-    )
-
-    seg0 = cubic_points(p0, c01, c02, p1, steps=90)
-    seg1 = cubic_points(p1, c11, c12, p2, steps=90)[1:]
-    seg2 = cubic_points(p2, c21, c22, p3, steps=90)[1:]
-
-    two_pts = seg0 + seg1 + seg2 + [p4, p5]
+    # 2 ----------------------------------------------------------------
+    # Analytic tangent from upper ellipse to lower-left corner.
+    # A deliberate angular turn leads into the horizontal base beam.
+    two_cx = (xD_left + xD_right) / 2.0
+    two_rx = wD / 2.0
+    two_ry = hD * 0.24
+    two_cy = yD_top + two_ry
+    target = (xD_left, yD_bot)
+    nx = (target[0] - two_cx) / two_rx
+    ny = (target[1] - two_cy) / two_ry
+    tangent = math.degrees(math.atan2(ny, nx) - math.acos(1.0 / math.hypot(nx, ny)))
+    two_pts = ellipse_arc_points(two_cx, two_cy, two_rx, two_ry,
+                                   205.0, 360.0 + tangent, clockwise=False, steps=260)
+    two_pts += [target, (xD_right, yD_bot)]
     glyphs["2"] = (pen.line(two_pts), W)
 
     # 3 ----------------------------------------------------------------
-    pad_x3 = orx * 0.085
-    pad_y3 = ory * 0.015
-
-    x3_left = xL + pad_x3
-    x3_right = xR - pad_x3 * 0.45
-
-    y3_top = yD_top + pad_y3
-    y3_bot = yD_bot
-    y3_mid = (y3_top + y3_bot) / 2.0
-
-    w3 = x3_right - x3_left
-    r3 = w3 * 0.455
-    cx3r = x3_right - r3
-
-    u_cy = (y3_top + y3_mid) / 2.0
-    u_ry = (y3_mid - y3_top) / 2.0
-    l_cy = (y3_mid + y3_bot) / 2.0
-    l_ry = (y3_bot - y3_mid) / 2.0
-
-    three_u = pen.line(
-        ellipse_arc_points(cx3r, u_cy, r3, u_ry, 270.0, 90.0, clockwise=False, steps=260)
-    )
-    three_l = pen.line(
-        ellipse_arc_points(cx3r, l_cy, r3, l_ry, 270.0, 90.0, clockwise=False, steps=260)
-    )
-    three_right = pen.union(three_u, three_l)
-
-    LEFT_SCALE = 0.74
-    TOP_END_DEG = 205.0
-    BOT_END_DEG = 155.0
-
-    rxL_top = r3 * LEFT_SCALE
-    ryL_top = u_ry * LEFT_SCALE
-    rxL_bot = r3 * LEFT_SCALE
-    ryL_bot = l_ry * LEFT_SCALE
-
-    x_kink = x3_left + rxL_top
-
-    top_arc = ellipse_arc_points(
-        cx=x_kink,
-        cy=y3_top + ryL_top,
-        rx=rxL_top,
-        ry=ryL_top,
-        deg0=270.0,
-        deg1=TOP_END_DEG,
-        clockwise=True,
-        steps=170,
-    )
-    three_top = pen.line([(cx3r, y3_top), (x_kink, y3_top)] + top_arc[1:])
-
-    bot_arc = ellipse_arc_points(
-        cx=x_kink,
-        cy=y3_bot - ryL_bot,
-        rx=rxL_bot,
-        ry=ryL_bot,
-        deg0=90.0,
-        deg1=BOT_END_DEG,
-        clockwise=False,
-        steps=170,
-    )
-    three_bot = pen.line([(cx3r, y3_bot), (x_kink, y3_bot)] + bot_arc[1:])
-
-    mid_x0 = x3_left + (cx3r - x3_left) * 0.36
-    mid_x1 = cx3r + r3 * 0.18
-    three_mid = pen.hline(mid_x0, mid_x1, y3_mid)
-
-    glyphs["3"] = (pen.union(three_right, three_top, three_mid, three_bot), W)
+    # Two right-facing elliptical bowls with common horizontal
+    # attachment points (like B/P/5) and tangent corner terminals.
+    three_mid = yD_mid - T.GRID / 2.0
+    join = cx - T.GRID
+    turn = 3 * T.GRID
+    upper_corner = corner_v_to_h((xD_left, yD_top + turn), turn, -turn)
+    upper_arc = ellipse_arc_points(join, (yD_top + three_mid) / 2.0,
+                                    xD_right - join - T.GRID / 2.0,
+                                    (three_mid - yD_top) / 2.0,
+                                    270.0, 90.0, clockwise=False, steps=260)
+    lower_arc = ellipse_arc_points(join, (three_mid + yD_bot) / 2.0,
+                                    xD_right - join, (yD_bot - three_mid) / 2.0,
+                                    270.0, 90.0, clockwise=False, steps=260)
+    lower_corner = corner_h_to_v((xD_left + turn, yD_bot), -turn, -turn)
+    glyphs["3"] = (pen.union(
+        pen.line(upper_corner + upper_arc),
+        pen.line(lower_arc + lower_corner),
+        pen.hline(xD_left + 2 * T.GRID, join, three_mid),
+    ), W)
 
     # 4 ----------------------------------------------------------------
     x4_stem = xR - orx * 0.08
@@ -1059,13 +976,14 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     glyphs["o"] = (bowl, W)
     glyphs["c"] = (pen.ellipse_arc(bcX, bcY, rx, ry, 42.0, 318.0, steps=260), W)
 
-    # e: move the crossbar down towards the body midpoint, but extend
-    # the lower terminal only as far as the open aperture permits.
-    e_bar_y = bcY + ry * 0.05
+    # e: optically wider variant of the o ellipse. Raise the bar
+    # one grid unit to open the lower white space.
+    e_rx = rx + grid
+    e_bar_y = bcY - grid
     a_start = math.degrees(math.asin((e_bar_y - bcY) / ry)) % 360.0
-    bar_end = ellipse_point(bcX, bcY, rx, ry, a_start)
+    bar_end = ellipse_point(bcX, bcY, e_rx, ry, a_start)
     bar_start = (bcX - (bar_end[0] - bcX), e_bar_y)
-    arc_pts = ellipse_arc_points(bcX, bcY, rx, ry, a_start, 52.0,
+    arc_pts = ellipse_arc_points(bcX, bcY, e_rx, ry, a_start, 52.0,
                                  clockwise=True, steps=260)
     glyphs["e"] = (pen.line([bar_start, bar_end] + arc_pts[1:]), W)
 
@@ -1100,16 +1018,12 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     glyphs["p"] = (pen.union(left_body, pen.vline(left, base, desc)), W)
     glyphs["q"] = (pen.union(right_body, pen.vline(right, base, desc)), W)
 
-    # g: the actual o bowl plus an elliptical (not circular) hook.
-    # This allows a wider hook without extending the descender.
+    # g: the o bowl plus a descender that turns into a horizontal
+    # beam, rather than a miniature semicircular hook.
     g_stem_x = bcX + rx
-    g_hook_rx = 5 * grid
-    g_hook_ry = min(4 * grid, (desc - base) * 0.53)
-    g_hook_y = desc - g_hook_ry
-    g_hook = pen.ellipse_arc(g_stem_x - g_hook_rx, g_hook_y,
-                             g_hook_rx, g_hook_ry, 0.0, 180.0, steps=200)
-    glyphs["g"] = (pen.union(bowl, pen.vline(g_stem_x, bcY, g_hook_y),
-                            g_hook), W)
+    g_turn = corner_v_to_h((g_stem_x, desc - 3 * grid), -6 * grid, 3 * grid)
+    g_tail = [(g_stem_x, bcY)] + g_turn + [(bcX - rx * 0.8, desc)]
+    glyphs["g"] = (pen.union(bowl, pen.line(g_tail)), W)
 
     # Stems and bays. m is a square bay followed by a rounded bay.
     # u and w are literal half-turns of n and m, respectively.
@@ -1163,16 +1077,18 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     glyphs["z"] = (pen.line([(left, top), (right, top), (left, base),
                             (right, base)]), W)
 
-    # s: keep the bespoke, smooth serpentine construction. It needs
-    # approximately the width of the round family rather than a narrow
-    # slot. Normalize actual sampled extrema before applying the pen.
-    s_half = 7.5 * grid
-    s_pts = s_from_spec(S_LC_SPEC, cx - s_half, cx + s_half, top, base, steps=100)
-    s_min = min(y for _, y in s_pts)
-    s_max = max(y for _, y in s_pts)
+    # s: opposed elliptical turns connected by horizontal beams.
+    # The turns meet the central beam tangentially; no diagonal spine.
     s_top, s_bottom = top - T.ROUND_OVERSHOOT, base + T.ROUND_OVERSHOOT
-    s_pts = [(x, s_top + (y - s_min) * (s_bottom - s_top) / (s_max - s_min))
-             for x, y in s_pts]
+    s_mid = (s_top + s_bottom) / 2.0
+    upper_cx, lower_cx = cx - grid, cx + grid
+    upper = ellipse_arc_points(upper_cx, (s_top + s_mid) / 2.0,
+                               5 * grid, (s_mid - s_top) / 2.0,
+                               270.0, 90.0, clockwise=True, steps=260)
+    lower = ellipse_arc_points(lower_cx, (s_mid + s_bottom) / 2.0,
+                               6 * grid, (s_bottom - s_mid) / 2.0,
+                               270.0, 90.0, clockwise=False, steps=260)
+    s_pts = [(cx + 5 * grid, s_top)] + upper + lower + [(cx - 5 * grid, s_bottom)]
     glyphs["s"] = (pen.line(s_pts), W)
 
     return glyphs

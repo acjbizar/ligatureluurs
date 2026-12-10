@@ -90,6 +90,27 @@ class InkMetricsTest(unittest.TestCase):
         self.assertTrue(lower["m"][0].covers(Point(beam_mid, top)))
         self.assertTrue(lower["w"][0].covers(Point(lower["w"][1] - beam_mid, m.BASE)))
 
+    def test_beam_and_tangent_refinements(self):
+        for stroke in (70.0, 90.0, 120.0):
+            with self.subTest(stroke=stroke):
+                m = generator.Metrics(stroke=stroke)
+                pen = generator.Mono(stroke=stroke)
+                lower = generator.build_lowercase(m, pen)
+                digits = generator.build_digits(m, pen)
+                for ch, shapes, counters in (
+                    ("e", lower, 1), ("g", lower, 1), ("s", lower, 0),
+                    ("2", digits, 0), ("3", digits, 0),
+                ):
+                    g, _ = shapes[ch]
+                    self.assertTrue(g.is_valid, ch)
+                    self.assertEqual(g.geom_type, "Polygon", ch)
+                    self.assertEqual(len(g.interiors), counters, ch)
+                self.assertAlmostEqual(lower["g"][0].bounds[3], 970, delta=1)
+                for ch in "es":
+                    _, top, _, bottom = lower[ch][0].bounds
+                    self.assertAlmostEqual(INK_BASELINE - top, X_HEIGHT + 2, delta=1)
+                    self.assertAlmostEqual(bottom, INK_BASELINE + 2, delta=1)
+
     def test_period_baseline(self):
         for stroke in (70.0, 90.0, 120.0):
             m = generator.Metrics(stroke=stroke)

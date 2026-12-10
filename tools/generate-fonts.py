@@ -504,6 +504,21 @@ def optical_sidebearings(cps: List[int], left: int, right: int) -> Tuple[int, in
     return max(0, left), max(0, right)
 
 
+def terminal_kerning(cmap: Dict[int, str]) -> List[Tuple[str, str, int]]:
+    """Optical pair corrections for right-facing terminals and round entries.
+
+    Keep sidebearings unchanged. Values are starting points for Regular;
+    keep pairs consistent across masters for later interpolation.
+    """
+    pairs = []
+    for left in "ft":
+        for right in "cdegoqs":
+            if ord(left) in cmap and ord(right) in cmap:
+                adjustment = -45 if right == "s" else -40
+                pairs.append((cmap[ord(left)], cmap[ord(right)], adjustment))
+    return pairs
+
+
 def build_ttf_from_svg_dir(
     svg_dir: Path,
     family: str,
@@ -816,22 +831,23 @@ def build_ttf_from_svg_dir(
 
     font = fb.font
 
-    # Add liga substitutions (keep in all masters for safety)
-    if ligatures:
-        fea_lines = [
-            "languagesystem DFLT dflt;",
-            "languagesystem latn dflt;",
-            "",
-            "feature liga {",
-        ]
-        added = 0
-        for comps, lig in ligatures:
-            if all(c in glyf for c in comps) and lig in glyf:
-                fea_lines.append(f"  sub {' '.join(comps)} by {lig};")
-                added += 1
-        fea_lines.append("} liga;")
-        if added:
-            addOpenTypeFeaturesFromString(font, "\n".join(fea_lines) + "\n")
+    # Compile ligatures and kerning together so neither feature
+    # overwrites the other. The legacy SVG export uses the same pairs.
+    fea_lines = ["languagesystem DFLT dflt;", "languagesystem latn dflt;", ""]
+    substitutions = [
+        f"  sub {' '.join(comps)} by {lig};"
+        for comps, lig in ligatures
+        if all(c in glyf for c in comps) and lig in glyf
+    ]
+    if substitutions:
+        fea_lines += ["feature liga {", *substitutions, "} liga;"]
+    pairs = terminal_kerning(cmap)
+    if pairs:
+        fea_lines += ["feature kern {"]
+        fea_lines += [f"  pos {left} {right} {value};" for left, right, value in pairs]
+        fea_lines += ["} kern;"]
+    if substitutions or pairs:
+        addOpenTypeFeaturesFromString(font, "\n".join(fea_lines) + "\n")
 
     return font, glyph_order, cmap, ligatures, contour_counts
 
@@ -1017,6 +1033,12 @@ def write_svg_font(
             continue
         unicode_value = unicode_map.get(gname)
         lines.append(glyph_tag(gname, unicode_value))
+
+    for left, right, value in terminal_kerning(cmap):
+        # SVG hkern uses positive values for tightening, unlike GPOS.
+        lines.append(
+            f'      <hkern g1="{esc_attr(left)}" g2="{esc_attr(right)}" k="{-value}" />'
+        )
 
     lines += [
         "    </font>",
