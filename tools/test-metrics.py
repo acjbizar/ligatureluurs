@@ -97,15 +97,20 @@ class InkMetricsTest(unittest.TestCase):
                 pen = generator.Mono(stroke=stroke)
                 lower = generator.build_lowercase(m, pen)
                 digits = generator.build_digits(m, pen)
+                upper = generator.build_uppercase(m, pen)
                 for ch, shapes, counters in (
                     ("e", lower, 1), ("g", lower, 1), ("s", lower, 0),
-                    ("2", digits, 0), ("3", digits, 0),
+                    ("S", upper, 0), ("2", digits, 0), ("3", digits, 0),
+                    ("4", digits, 1),
                 ):
                     g, _ = shapes[ch]
                     self.assertTrue(g.is_valid, ch)
                     self.assertEqual(g.geom_type, "Polygon", ch)
                     self.assertEqual(len(g.interiors), counters, ch)
                 self.assertAlmostEqual(lower["g"][0].bounds[3], 970, delta=1)
+                _, top, _, bottom = upper["S"][0].bounds
+                self.assertAlmostEqual(INK_BASELINE - top, CAP_HEIGHT + 2, delta=1)
+                self.assertAlmostEqual(bottom, INK_BASELINE + 2, delta=1)
                 for ch in "es":
                     _, top, _, bottom = lower[ch][0].bounds
                     self.assertAlmostEqual(INK_BASELINE - top, X_HEIGHT + 2, delta=1)

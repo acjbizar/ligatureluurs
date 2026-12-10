@@ -507,7 +507,8 @@ def optical_sidebearings(cps: List[int], left: int, right: int) -> Tuple[int, in
 def terminal_kerning(cmap: Dict[int, str]) -> List[Tuple[str, str, int]]:
     """Optical pair corrections for right-facing terminals and round entries.
 
-    Keep sidebearings unchanged. Values are starting points for Regular;
+    Keep sidebearings unchanged. Include projecting capitals as well.
+    Values are starting points for Regular;
     keep pairs consistent across masters for later interpolation.
     """
     pairs = []
@@ -515,6 +516,21 @@ def terminal_kerning(cmap: Dict[int, str]) -> List[Tuple[str, str, int]]:
         for right in "cdegoqs":
             if ord(left) in cmap and ord(right) in cmap:
                 adjustment = -45 if right == "s" else -40
+                # f's hook projects above the following lowercase body.
+                # It can accept a little more tightening before o-like entries.
+                if left == "f" and right in "ceogq":
+                    adjustment = -55
+                pairs.append((cmap[ord(left)], cmap[ord(right)], adjustment))
+    # Capitals have 55-unit reference sidebearings on both sides.
+    # These corrections leave positive bounding-box clearance.
+    for left, right_set, adjustment in (
+        ("T", "ACGOQS", -60),
+        ("F", "ACGOQ", -40),
+        ("L", "TVWY", -45),
+        ("V", "ACGOQ", -35),
+    ):
+        for right in right_set:
+            if ord(left) in cmap and ord(right) in cmap:
                 pairs.append((cmap[ord(left)], cmap[ord(right)], adjustment))
     return pairs
 

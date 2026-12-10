@@ -28,16 +28,21 @@ nominal descender remains 190 units. The principal horizontal grid is
 - **Crossbars:** f and t have the same right-facing crossbar height
   and length, with the f hook using the shared Bezier corner helper.
 - **r:** open shoulder constructed with those same corner primitives.
-- **s:** two opposing elliptical turns connected by horizontal beams,
-  with tangent joins and the common optical overshoot.
+- **S/s:** the same beam-serpent primitive: two opposing elliptical
+  turns, three horizontal beams and tangent joins, with 2 units of
+  optical overshoot. Capital S uses wider turns and a slightly raised
+  middle beam; lowercase s keeps its established dimensions.
 - **Numerals:** 2 uses an analytic tangent from its upper ellipse to
   its diagonal and horizontal foot. 3 uses two right-facing elliptical
-  bowls and tangent corner terminals.
+  bowls and 45-degree arc terminals, not upright hooks. 4 uses a wider
+  triangular counter without changing stroke weight.
 - **Diagonals:** v/x/k/z use grid-based endpoints.
 - **Spacing:** classify the actual edge geometry; w and y are stems,
   not diagonals. Right-facing f/t terminals kern before round-entry
-  letters by 40 units (45 before s); implemented in GPOS and legacy
-  SVG hkern. Pair values remain a starting point for Regular; large-scale
+  letters by 40 units (45 before s, 55 for f before c/e/o/g/q).
+  Projecting capitals T/F/L/V also receive modest corrections before
+  appropriate letters. These are implemented in GPOS and legacy SVG
+  hkern. Pair values are starting points for Regular; large-scale
   ligature generation is deferred.
 
 The shared bay, beam and attachment coordinates are intended to make

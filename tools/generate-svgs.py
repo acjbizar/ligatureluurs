@@ -132,6 +132,22 @@ def ellipse_arc_points(
     return pts
 
 
+def beam_serpent_points(
+    cx: float, top: float, base: float,
+    upper_rx: float, lower_rx: float, offset: float,
+    terminal_run: float, middle_fraction: float = 0.5,
+) -> List[Tuple[float, float]]:
+    """Shared S/s skeleton: three beams and two tangent half-ellipses."""
+    mid = top + (base - top) * middle_fraction
+    upper = ellipse_arc_points(cx - offset, (top + mid) / 2.0,
+                               upper_rx, (mid - top) / 2.0,
+                               270.0, 90.0, clockwise=True, steps=260)
+    lower = ellipse_arc_points(cx + offset, (mid + base) / 2.0,
+                               lower_rx, (base - mid) / 2.0,
+                               270.0, 90.0, clockwise=False, steps=260)
+    return [(cx + terminal_run, top)] + upper + lower + [(cx - terminal_run, base)]
+
+
 def cubic_points(
     p0: Tuple[float, float],
     p1: Tuple[float, float],
@@ -694,11 +710,13 @@ def build_uppercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
         pen.line([(xFlat, yMid), (xR, yBase)])
     ), W)
 
-    S_xL = xL + 12.0
-    S_xR = xR - 12.0
-    S_y0 = yTop + 8.0
-    S_y3 = yBase - 8.0
-    S_pts = s_from_spec(S_CAP_SPEC, S_xL, S_xR, S_y0, S_y3, steps=84)
+    # Same beam grammar as lowercase s, with a slightly smaller upper
+    # bowl and full cap-height proportions. Keep the 2-unit overshoot.
+    S_pts = beam_serpent_points(cx, yTop - T.ROUND_OVERSHOOT,
+                                yBase + T.ROUND_OVERSHOOT,
+                                7 * T.GRID, 8 * T.GRID,
+                                1.5 * T.GRID, 7.5 * T.GRID,
+                                middle_fraction=0.48)
     glyphs["S"] = (pen.line(S_pts), W)
 
     glyphs["T"] = (pen.union(
@@ -822,8 +840,12 @@ def build_digits(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     # attachment points (like B/P/5) and tangent corner terminals.
     three_mid = yD_mid - T.GRID / 2.0
     join = cx - T.GRID
-    turn = 3 * T.GRID
-    upper_corner = corner_v_to_h((xD_left, yD_top + turn), turn, -turn)
+    # A 45-degree arc terminal, not a short upright hook. It enters
+    # the horizontal beam tangentially and leaves the bowl open.
+    turn = 4 * T.GRID
+    upper_corner = ellipse_arc_points(xD_left + turn, yD_top + turn,
+                                       turn, turn, 225.0, 270.0,
+                                       clockwise=False, steps=100)
     upper_arc = ellipse_arc_points(join, (yD_top + three_mid) / 2.0,
                                     xD_right - join - T.GRID / 2.0,
                                     (three_mid - yD_top) / 2.0,
@@ -831,7 +853,9 @@ def build_digits(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     lower_arc = ellipse_arc_points(join, (three_mid + yD_bot) / 2.0,
                                     xD_right - join, (yD_bot - three_mid) / 2.0,
                                     270.0, 90.0, clockwise=False, steps=260)
-    lower_corner = corner_h_to_v((xD_left + turn, yD_bot), -turn, -turn)
+    lower_corner = ellipse_arc_points(xD_left + turn, yD_bot - turn,
+                                       turn, turn, 90.0, 135.0,
+                                       clockwise=False, steps=100)
     glyphs["3"] = (pen.union(
         pen.line(upper_corner + upper_arc),
         pen.line(lower_arc + lower_corner),
@@ -839,10 +863,11 @@ def build_digits(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     ), W)
 
     # 4 ----------------------------------------------------------------
-    x4_stem = xR - orx * 0.08
+    # Increase the triangular counter rather than thinning its strokes.
+    x4_stem = xR + T.GRID / 2.0
     y4_top = yD_top + ory * 0.015
-    y4_cross = yD_mid + hD * 0.035
-    x4_left = xL + orx * 0.08
+    y4_cross = yD_mid + hD * 0.07
+    x4_left = xL - T.GRID
 
     four_stem = pen.vline(x4_stem, y4_top, yD_bot)
     four_bar = pen.hline(x4_left, x4_stem, y4_cross)
@@ -1077,18 +1102,10 @@ def build_lowercase(m: Metrics, pen: Mono) -> Dict[str, Tuple[Geom, float]]:
     glyphs["z"] = (pen.line([(left, top), (right, top), (left, base),
                             (right, base)]), W)
 
-    # s: opposed elliptical turns connected by horizontal beams.
-    # The turns meet the central beam tangentially; no diagonal spine.
-    s_top, s_bottom = top - T.ROUND_OVERSHOOT, base + T.ROUND_OVERSHOOT
-    s_mid = (s_top + s_bottom) / 2.0
-    upper_cx, lower_cx = cx - grid, cx + grid
-    upper = ellipse_arc_points(upper_cx, (s_top + s_mid) / 2.0,
-                               5 * grid, (s_mid - s_top) / 2.0,
-                               270.0, 90.0, clockwise=True, steps=260)
-    lower = ellipse_arc_points(lower_cx, (s_mid + s_bottom) / 2.0,
-                               6 * grid, (s_bottom - s_mid) / 2.0,
-                               270.0, 90.0, clockwise=False, steps=260)
-    s_pts = [(cx + 5 * grid, s_top)] + upper + lower + [(cx - 5 * grid, s_bottom)]
+    # Same beam-and-ellipse primitive as capital S.
+    s_pts = beam_serpent_points(cx, top - T.ROUND_OVERSHOOT,
+                                base + T.ROUND_OVERSHOOT,
+                                5 * grid, 6 * grid, grid, 5 * grid)
     glyphs["s"] = (pen.line(s_pts), W)
 
     return glyphs
